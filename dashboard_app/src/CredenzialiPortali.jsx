@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Loader2, RefreshCw } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch } from './api';
 
 const PORTALI = [
@@ -33,8 +33,11 @@ export default function CredenzialiPortali() {
   const [carico, setCarico] = useState(true);
   const [errore, setErrore] = useState('');
   const [editing, setEditing] = useState(null);
+  const [verificando, setVerificando] = useState(null);
   const [form, setForm] = useState(emptyForm);
-  const [salvando, setSalvando] = useState(false);
+  const [verifyPwd, setVerifyPwd] = useState('');
+  const [showVerifyPwd, setShowVerifyPwd] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [esito, setEsito] = useState(null);
 
   const carica = useCallback(async () => {
@@ -61,6 +64,8 @@ export default function CredenzialiPortali() {
   const apriForm = (id) => {
     const info = portali?.[id];
     setEditing(id);
+    setVerificando(null);
+    setVerifyPwd('');
     setEsito(null);
     setErrore('');
     setForm({
@@ -69,16 +74,32 @@ export default function CredenzialiPortali() {
     });
   };
 
+  const apriVerifica = (id) => {
+    setVerificando(id);
+    setEditing(null);
+    setVerifyPwd('');
+    setShowVerifyPwd(false);
+    setEsito(null);
+    setErrore('');
+  };
+
   const chiudiForm = () => {
     setEditing(null);
     setForm(emptyForm);
-    setSalvando(false);
+    setBusy(false);
+  };
+
+  const chiudiVerifica = () => {
+    setVerificando(null);
+    setVerifyPwd('');
+    setShowVerifyPwd(false);
+    setBusy(false);
   };
 
   const salva = async (e) => {
     e.preventDefault();
-    if (!editing || salvando) return;
-    setSalvando(true);
+    if (!editing || busy) return;
+    setBusy(true);
     setEsito(null);
     setErrore('');
     const body = {
@@ -109,7 +130,41 @@ export default function CredenzialiPortali() {
       setForm(prev => ({ ...prev, password: '', password_mytaba: '' }));
       setEsito({ ok: false, messaggio: 'Errore di rete durante la verifica.' });
     } finally {
-      setSalvando(false);
+      setBusy(false);
+    }
+  };
+
+  const verifica = async (e) => {
+    e.preventDefault();
+    if (!verificando || busy) return;
+    setBusy(true);
+    setEsito(null);
+    setErrore('');
+    try {
+      const response = await apiFetch(`/api/credenziali-portali/${verificando}/verifica/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password_mytaba: verifyPwd }),
+      });
+      const data = await response.json();
+      setVerifyPwd('');
+      setShowVerifyPwd(false);
+      if (data.status === 'success' && data.loggato) {
+        setEsito({ ok: true, messaggio: data.messaggio || 'Accesso riuscito: le credenziali funzionano.' });
+        await carica();
+        setVerificando(null);
+        return;
+      }
+      setEsito({
+        ok: false,
+        messaggio: data.messaggio || data.error || 'Accesso non riuscito.',
+      });
+      await carica();
+    } catch {
+      setVerifyPwd('');
+      setEsito({ ok: false, messaggio: 'Errore di rete durante la prova di accesso.' });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -123,7 +178,7 @@ export default function CredenzialiPortali() {
             le invia al Mac mini e prova l’accesso (anche OTP, fino a 2 minuti).
           </p>
         </div>
-        <button type="button" className="tab-btn" onClick={() => { setCarico(true); carica(); }} disabled={carico || salvando}>
+        <button type="button" className="tab-btn" onClick={() => { setCarico(true); carica(); }} disabled={carico || busy}>
           <RefreshCw size={16} aria-hidden="true" />
           Aggiorna stato
         </button>
@@ -145,6 +200,7 @@ export default function CredenzialiPortali() {
             const info = portali?.[item.id] || {};
             const online = !!info.raggiungibile;
             const aperto = editing === item.id;
+            const inVerifica = verificando === item.id;
             return (
               <section key={item.id} className="cred-card">
                 <div className="cred-card-head">
@@ -167,18 +223,76 @@ export default function CredenzialiPortali() {
                 {!online && info.errore && (
                   <p className="cred-hint">{info.errore}</p>
                 )}
-                {!aperto ? (
-                  <button
-                    type="button"
-                    className="tab-btn primary"
-                    disabled={!online || salvando}
-                    onClick={() => apriForm(item.id)}
-                  >
-                    Cambia credenziali
-                  </button>
-                ) : (
+
+                {!aperto && !inVerifica && (
+                  <div className="cred-actions cred-actions-main">
+                    <button
+                      type="button"
+                      className="tab-btn"
+                      disabled={!online || busy || !info.utente}
+                      title={!info.utente ? 'Nessun utente configurato' : 'Prova login con le credenziali già salvate'}
+                      onClick={() => apriVerifica(item.id)}
+                    >
+                      <ShieldCheck size={16} aria-hidden="true" />
+                      Prova accesso
+                    </button>
+                    <button
+                      type="button"
+                      className="tab-btn primary"
+                      disabled={!online || busy}
+                      onClick={() => apriForm(item.id)}
+                    >
+                      Cambia credenziali
+                    </button>
+                  </div>
+                )}
+
+                {inVerifica && (
+                  <form className="cred-form" onSubmit={verifica}>
+                    {busy && (
+                      <p className="cred-wait">
+                        <Loader2 size={16} className="cred-spin" aria-hidden="true" />
+                        Verifico l’accesso al portale… può richiedere fino a 2 minuti.
+                      </p>
+                    )}
+                    <p className="cred-hint" style={{ color: 'var(--text-muted)' }}>
+                      Conferma con la tua password myTaba: riprovo il login sul portale con le credenziali già salvate (non le modifico).
+                    </p>
+                    <label>
+                      <span>Tua password myTaba</span>
+                      <div className="cred-pwd">
+                        <input
+                          type={showVerifyPwd ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          value={verifyPwd}
+                          disabled={busy}
+                          required
+                          onChange={e => setVerifyPwd(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setShowVerifyPwd(v => !v)}
+                          aria-label={showVerifyPwd ? 'Nascondi password' : 'Mostra password'}
+                        >
+                          {showVerifyPwd ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </div>
+                    </label>
+                    <div className="cred-actions">
+                      <button type="button" className="tab-btn" disabled={busy} onClick={chiudiVerifica}>
+                        Annulla
+                      </button>
+                      <button type="submit" className="tab-btn primary" disabled={busy || !verifyPwd}>
+                        {busy ? 'Verifico…' : 'Conferma prova'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {aperto && (
                   <form className="cred-form" onSubmit={salva}>
-                    {salvando && (
+                    {busy && (
                       <p className="cred-wait">
                         <Loader2 size={16} className="cred-spin" aria-hidden="true" />
                         Verifico l’accesso al portale… può richiedere fino a 2 minuti.
@@ -190,7 +304,7 @@ export default function CredenzialiPortali() {
                         type="text"
                         autoComplete="username"
                         value={form.utente}
-                        disabled={salvando}
+                        disabled={busy}
                         onChange={e => setForm(prev => ({ ...prev, utente: e.target.value }))}
                       />
                     </label>
@@ -201,12 +315,12 @@ export default function CredenzialiPortali() {
                           type={form.showPwd ? 'text' : 'password'}
                           autoComplete="new-password"
                           value={form.password}
-                          disabled={salvando}
+                          disabled={busy}
                           onChange={e => setForm(prev => ({ ...prev, password: e.target.value }))}
                         />
                         <button
                           type="button"
-                          disabled={salvando}
+                          disabled={busy}
                           onClick={() => setForm(prev => ({ ...prev, showPwd: !prev.showPwd }))}
                           aria-label={form.showPwd ? 'Nascondi password' : 'Mostra password'}
                         >
@@ -221,13 +335,13 @@ export default function CredenzialiPortali() {
                           type={form.showMytaba ? 'text' : 'password'}
                           autoComplete="current-password"
                           value={form.password_mytaba}
-                          disabled={salvando}
+                          disabled={busy}
                           required
                           onChange={e => setForm(prev => ({ ...prev, password_mytaba: e.target.value }))}
                         />
                         <button
                           type="button"
-                          disabled={salvando}
+                          disabled={busy}
                           onClick={() => setForm(prev => ({ ...prev, showMytaba: !prev.showMytaba }))}
                           aria-label={form.showMytaba ? 'Nascondi password myTaba' : 'Mostra password myTaba'}
                         >
@@ -236,15 +350,15 @@ export default function CredenzialiPortali() {
                       </div>
                     </label>
                     <div className="cred-actions">
-                      <button type="button" className="tab-btn" disabled={salvando} onClick={chiudiForm}>
+                      <button type="button" className="tab-btn" disabled={busy} onClick={chiudiForm}>
                         Annulla
                       </button>
                       <button
                         type="submit"
                         className="tab-btn primary"
-                        disabled={salvando || (!form.utente.trim() && !form.password) || !form.password_mytaba}
+                        disabled={busy || (!form.utente.trim() && !form.password) || !form.password_mytaba}
                       >
-                        {salvando ? 'Verifico…' : 'Salva e prova'}
+                        {busy ? 'Verifico…' : 'Salva e prova'}
                       </button>
                     </div>
                   </form>

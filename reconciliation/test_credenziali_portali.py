@@ -161,6 +161,27 @@ class CredenzialiPortaliApiTests(TestCase):
         self.assertFalse(data['portali']['lotterie']['raggiungibile'])
         self.assertNotIn('password', str(data).lower())
 
+    @patch('reconciliation.credenziali_views.verifica_credenziali')
+    def test_verifica_accesso_ok(self, mock_verifica):
+        self._login_admin()
+        mock_verifica.return_value = {
+            'ok': True,
+            'loggato': True,
+            'utente': 'logi',
+            'aggiornato_il': '2026-11-30T10:00:00+01:00',
+        }
+        resp = self.client.post(
+            '/api/credenziali-portali/logista/verifica/',
+            data='{"password_mytaba":"secret-admin"}',
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body['loggato'])
+        self.assertIn('funzionano', body['messaggio'])
+        mock_verifica.assert_called_once_with('logista')
+        self.assertNotIn('secret-admin', resp.content.decode('utf-8'))
+
 
 class CredenzialiPortaliClientTests(TestCase):
     def test_sanitize_rimuove_password(self):

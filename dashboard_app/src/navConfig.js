@@ -34,6 +34,7 @@ export function getDefaultSidebarMenu(role) {
 }
 
 export function normalizeSidebarMenu(role, menuIds) {
+  const isAdmin = role === 'amministratore';
   const allIds = new Set(SIDEBAR_ITEMS.map(item => item.id));
   const selected = (menuIds || []).filter(id => allIds.has(id));
   if (!selected.length) return getDefaultSidebarMenu(role);

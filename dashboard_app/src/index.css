@@ -4114,6 +4114,16 @@ tbody tr:hover {
   gap: 0.55rem;
   justify-content: flex-end;
   margin-top: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.cred-actions-main {
+  justify-content: stretch;
+}
+
+.cred-actions-main .tab-btn {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 .cred-wait {

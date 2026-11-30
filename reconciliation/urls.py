@@ -121,6 +121,7 @@ urlpatterns = [
     path('api/settings/images/purge/',              views.api_purge_images),
     path('api/settings/company/purge/',             views.api_purge_company_data),
     path('api/credenziali-portali/',                credenziali_views.api_credenziali_portali_stato),
+    path('api/credenziali-portali/<str:portale>/verifica/', credenziali_views.api_credenziali_portali_verifica),
     path('api/credenziali-portali/<str:portale>/',  credenziali_views.api_credenziali_portali_aggiorna),
 
     # Ricevute

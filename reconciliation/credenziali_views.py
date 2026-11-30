@@ -19,6 +19,7 @@ from .credenziali_portali import (
     CredenzialiPortaliError,
     post_credenziali,
     stato_portale,
+    verifica_credenziali,
 )
 from .models import CredenzialiPortaliAudit
 from .views import require_admin
@@ -117,32 +118,81 @@ def api_credenziali_portali_aggiorna(request, portale):
         _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_SERVIZIO)
         return JsonResponse({'status': 'error', 'error': exc.messaggio}, status=502)
 
+    return _risposta_esito_login(
+        request.user,
+        portale,
+        risultato,
+        ok_msg='Accesso riuscito, credenziali salvate.',
+        fail_msg='Accesso non riuscito: credenziali precedenti ripristinate.',
+    )
+
+
+def _risposta_esito_login(user, portale, risultato, *, ok_msg: str, fail_msg: str):
     if risultato.get('ok') is True and risultato.get('loggato') is True:
-        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_OK)
+        _audit(user, portale, CredenzialiPortaliAudit.ESITO_OK)
         return JsonResponse({
             'status': 'success',
             'ok': True,
             'loggato': True,
             'utente': risultato.get('utente'),
             'aggiornato_il': risultato.get('aggiornato_il'),
-            'messaggio': 'Accesso riuscito, credenziali salvate.',
+            'messaggio': ok_msg,
         })
-
     if risultato.get('ok') is True and risultato.get('loggato') is False:
-        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_LOGIN_FALLITO)
+        _audit(user, portale, CredenzialiPortaliAudit.ESITO_LOGIN_FALLITO)
         return JsonResponse({
             'status': 'error',
             'ok': True,
             'loggato': False,
             'utente': risultato.get('utente'),
             'aggiornato_il': risultato.get('aggiornato_il'),
-            'error': risultato.get('errore')
-            or 'Accesso non riuscito: credenziali precedenti ripristinate.',
-            'messaggio': 'Accesso non riuscito: credenziali precedenti ripristinate.',
+            'error': risultato.get('errore') or fail_msg,
+            'messaggio': fail_msg,
         }, status=409)
-
-    _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_SERVIZIO)
+    _audit(user, portale, CredenzialiPortaliAudit.ESITO_SERVIZIO)
     return JsonResponse({
         'status': 'error',
-        'error': risultato.get('errore') or 'Aggiornamento credenziali non riuscito.',
+        'error': risultato.get('errore') or 'Operazione non riuscita.',
     }, status=502)
+
+
+@require_admin
+@require_http_methods(['POST'])
+def api_credenziali_portali_verifica(request, portale):
+    """Prova l'accesso con le credenziali già salvate sul Mac mini (senza cambiarle)."""
+    if portale not in PORTALI:
+        return JsonResponse({'status': 'error', 'error': 'Portale non valido.'}, status=404)
+
+    if not _rate_limit_ok(request.user):
+        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_RATE_LIMIT)
+        return JsonResponse({
+            'status': 'error',
+            'error': f'Troppi tentativi: massimo {RATE_LIMIT_MAX} all’ora. Riprova più tardi.',
+        }, status=429)
+
+    data = _body(request)
+    if data is None:
+        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_VALIDAZIONE)
+        return JsonResponse({'status': 'error', 'error': 'JSON non valido.'}, status=400)
+
+    password_mytaba = data.get('password_mytaba')
+    if not password_mytaba or not request.user.check_password(str(password_mytaba)):
+        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_PASSWORD_MYTABA)
+        return JsonResponse({
+            'status': 'error',
+            'error': 'Password myTaba non corretta.',
+        }, status=403)
+
+    try:
+        risultato = verifica_credenziali(portale)
+    except CredenzialiPortaliError as exc:
+        _audit(request.user, portale, CredenzialiPortaliAudit.ESITO_SERVIZIO)
+        return JsonResponse({'status': 'error', 'error': exc.messaggio}, status=502)
+
+    return _risposta_esito_login(
+        request.user,
+        portale,
+        risultato,
+        ok_msg='Accesso riuscito: le credenziali funzionano.',
+        fail_msg='Accesso non riuscito: le credenziali sul Mac mini non sono valide.',
+    )

@@ -141,6 +141,16 @@ def post_credenziali(portale: str, *, utente: str | None = None, password: str |
     return _request(portale, 'POST', '/config/credenziali', body, timeout=POST_TIMEOUT)
 
 
+def verifica_credenziali(portale: str) -> dict:
+    """Rilancia il login sul Mac mini con le credenziali già salvate (nessuna password nuova)."""
+    stato = get_credenziali(portale)
+    utente = str(stato.get('utente') or '').strip()
+    if not utente:
+        raise CredenzialiPortaliError('Nessun utente configurato sul servizio: imposta prima le credenziali.')
+    logger.info('credenziali VERIFY portale=%s', portale)
+    return post_credenziali(portale, utente=utente)
+
+
 def stato_portale(portale: str) -> dict:
     """Stato senza password: utente, aggiornato_il, raggiungibile."""
     base = {
