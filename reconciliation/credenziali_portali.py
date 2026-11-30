@@ -87,18 +87,35 @@ def _request(portale: str, method: str, percorso: str, corpo: dict | None = None
         with urllib.request.urlopen(richiesta, timeout=timeout) as response:
             raw = response.read().decode('utf-8', errors='replace')
     except urllib.error.HTTPError as exc:
+        raw_err = ''
         try:
-            body = json.loads(exc.read().decode('utf-8', errors='replace') or '{}')
+            raw_err = exc.read().decode('utf-8', errors='replace') or ''
+            body = json.loads(raw_err or '{}')
         except (ValueError, OSError):
             body = {}
         dettaglio = ''
         if isinstance(body, dict):
-            dettaglio = str(body.get('errore') or '').strip()
-            # Mai propagare password da risposte di errore.
             body = _sanitize(body)
-            dettaglio = str(body.get('errore') or dettaglio).strip()
+            dettaglio = str(
+                body.get('errore')
+                or body.get('error')
+                or body.get('message')
+                or body.get('msg')
+                or ''
+            ).strip()
+        elif raw_err.strip():
+            dettaglio = ' '.join(raw_err.strip().split())[:180]
         if exc.code in (401, 403):
             raise CredenzialiPortaliError('Servizio: chiave non valida.', status=exc.code) from exc
+        if exc.code == 404:
+            raise CredenzialiPortaliError(
+                f'Servizio {LABELS.get(portale, portale)}: manca l’endpoint '
+                f'/config/credenziali sul Mac mini (porta '
+                f'{"3501" if portale == PORTALE_LOGISTA else "3500"}). '
+                f'Va aggiornato il servizio locale.'
+                + (f' Dettaglio: {dettaglio}' if dettaglio else ''),
+                status=404,
+            ) from exc
         raise CredenzialiPortaliError(
             dettaglio or f'Servizio {LABELS.get(portale, portale)} ha risposto {exc.code}.',
             status=exc.code,

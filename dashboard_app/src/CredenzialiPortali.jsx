@@ -96,9 +96,27 @@ export default function CredenzialiPortali() {
     setBusy(false);
   };
 
+  const leggiJson = async (response) => {
+    const text = await response.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { error: `Risposta non valida dal server (HTTP ${response.status}).` };
+    }
+  };
+
   const salva = async (e) => {
     e.preventDefault();
     if (!editing || busy) return;
+    if (!form.password_mytaba) {
+      setEsito({ ok: false, messaggio: 'Inserisci la tua password myTaba per confermare.' });
+      return;
+    }
+    if (!form.utente.trim() && !form.password) {
+      setEsito({ ok: false, messaggio: 'Indica almeno utente o password del portale.' });
+      return;
+    }
     setBusy(true);
     setEsito(null);
     setErrore('');
@@ -113,9 +131,9 @@ export default function CredenzialiPortali() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await response.json();
+      const data = await leggiJson(response);
       setForm(prev => ({ ...prev, password: '', password_mytaba: '', showPwd: false, showMytaba: false }));
-      if (data.status === 'success' && data.loggato) {
+      if (response.ok && data.status === 'success' && data.loggato) {
         setEsito({ ok: true, messaggio: data.messaggio || 'Accesso riuscito, credenziali salvate.' });
         await carica();
         setEditing(null);
@@ -123,12 +141,15 @@ export default function CredenzialiPortali() {
       }
       setEsito({
         ok: false,
-        messaggio: data.messaggio || data.error || 'Accesso non riuscito: credenziali precedenti ripristinate.',
+        messaggio: data.messaggio || data.error || `Salvataggio non riuscito (HTTP ${response.status}).`,
       });
       await carica();
-    } catch {
+    } catch (err) {
       setForm(prev => ({ ...prev, password: '', password_mytaba: '' }));
-      setEsito({ ok: false, messaggio: 'Errore di rete durante la verifica.' });
+      setEsito({
+        ok: false,
+        messaggio: `Errore di rete verso myTaba: ${err?.message || 'connessione interrotta'}.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -137,6 +158,10 @@ export default function CredenzialiPortali() {
   const verifica = async (e) => {
     e.preventDefault();
     if (!verificando || busy) return;
+    if (!verifyPwd) {
+      setEsito({ ok: false, messaggio: 'Inserisci la tua password myTaba per confermare.' });
+      return;
+    }
     setBusy(true);
     setEsito(null);
     setErrore('');
@@ -146,10 +171,10 @@ export default function CredenzialiPortali() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password_mytaba: verifyPwd }),
       });
-      const data = await response.json();
+      const data = await leggiJson(response);
       setVerifyPwd('');
       setShowVerifyPwd(false);
-      if (data.status === 'success' && data.loggato) {
+      if (response.ok && data.status === 'success' && data.loggato) {
         setEsito({ ok: true, messaggio: data.messaggio || 'Accesso riuscito: le credenziali funzionano.' });
         await carica();
         setVerificando(null);
@@ -157,12 +182,15 @@ export default function CredenzialiPortali() {
       }
       setEsito({
         ok: false,
-        messaggio: data.messaggio || data.error || 'Accesso non riuscito.',
+        messaggio: data.messaggio || data.error || `Prova non riuscita (HTTP ${response.status}).`,
       });
       await carica();
-    } catch {
+    } catch (err) {
       setVerifyPwd('');
-      setEsito({ ok: false, messaggio: 'Errore di rete durante la prova di accesso.' });
+      setEsito({
+        ok: false,
+        messaggio: `Errore di rete verso myTaba: ${err?.message || 'connessione interrotta'}.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -222,8 +250,13 @@ export default function CredenzialiPortali() {
                 </dl>
                 {!online && (
                   <p className="cred-hint">
-                    {info.errore || 'Servizio non raggiungibile dal server.'}
-                    {' '}Puoi comunque impostare utente/password: il salvataggio riproverà il collegamento.
+                    {info.errore || 'Servizio non raggiungibile dal server myTaba.'}
+                  </p>
+                )}
+                {!online && (
+                  <p className="cred-hint cred-hint-muted">
+                    Finché manca l’endpoint sul Mac mini, salvataggio e prova non possono riuscire.
+                    Controlla i servizi sulle porte 3500/3501.
                   </p>
                 )}
 

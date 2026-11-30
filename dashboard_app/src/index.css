@@ -4059,6 +4059,11 @@ tbody tr:hover {
   margin: 0;
   font-size: 0.8rem;
   color: #fdba74;
+  line-height: 1.35;
+}
+
+.cred-hint-muted {
+  color: var(--text-muted);
 }
 
 .cred-form {
