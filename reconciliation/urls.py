@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import credenziali_views
 from . import ricevute_views
 from . import gratta_views
 from . import giacenze_views
@@ -119,6 +120,8 @@ urlpatterns = [
     path('api/settings/telegram/restart-bot/',      views.api_restart_telegram_bot),
     path('api/settings/images/purge/',              views.api_purge_images),
     path('api/settings/company/purge/',             views.api_purge_company_data),
+    path('api/credenziali-portali/',                credenziali_views.api_credenziali_portali_stato),
+    path('api/credenziali-portali/<str:portale>/',  credenziali_views.api_credenziali_portali_aggiorna),
 
     # Ricevute
     path('api/ricevute/clienti/',                           ricevute_views.api_clienti),

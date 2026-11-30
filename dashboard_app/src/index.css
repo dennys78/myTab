@@ -3982,3 +3982,157 @@ tbody tr:hover {
   .incassi-grid { grid-template-columns: 1fr; }
   .incassi-importo { font-size: 1.55rem; }
 }
+
+/* Credenziali portali */
+.cred-page .tab-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.cred-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.cred-card {
+  padding: 1rem 1.1rem 1.15rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cred-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cred-card-head strong {
+  flex: 1;
+  font-size: 1.05rem;
+}
+
+.cred-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+}
+
+.cred-status.is-on {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.18);
+}
+
+.cred-status.is-off {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.cred-meta {
+  margin: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.cred-meta dt {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin: 0 0 0.1rem;
+}
+
+.cred-meta dd {
+  margin: 0;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.92rem;
+}
+
+.cred-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #fdba74;
+}
+
+.cred-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.cred-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.cred-form input {
+  height: var(--gia-control-h, 2.35rem);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  padding: 0 0.9rem;
+  font: inherit;
+}
+
+.cred-pwd {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.cred-pwd input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cred-pwd button {
+  width: 2.35rem;
+  height: var(--gia-control-h, 2.35rem);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cred-actions {
+  display: flex;
+  gap: 0.55rem;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+
+.cred-wait {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: #93c5fd;
+}
+
+.cred-spin {
+  animation: cred-spin 0.9s linear infinite;
+}
+
+@keyframes cred-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 800px) {
+  .cred-grid { grid-template-columns: 1fr; }
+}

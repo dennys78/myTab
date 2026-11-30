@@ -688,3 +688,44 @@ class PortaleGiornata(models.Model):
 
     def __str__(self):
         return f'Portale {self.company} {self.data}'
+
+
+class CredenzialiPortaliAudit(models.Model):
+    """Audit tentativi aggiornamento credenziali Logista / Lotterie (mai password)."""
+
+    PORTALE_LOGISTA = 'logista'
+    PORTALE_LOTTERIE = 'lotterie'
+    PORTALE_CHOICES = [
+        (PORTALE_LOGISTA, 'Logista'),
+        (PORTALE_LOTTERIE, 'Portale lotterie'),
+    ]
+    ESITO_OK = 'ok'
+    ESITO_LOGIN_FALLITO = 'login_fallito'
+    ESITO_PASSWORD_MYTABA = 'password_mytaba_errata'
+    ESITO_SERVIZIO = 'servizio_errore'
+    ESITO_RATE_LIMIT = 'rate_limit'
+    ESITO_VALIDAZIONE = 'validazione'
+    ESITO_CHOICES = [
+        (ESITO_OK, 'Accesso riuscito'),
+        (ESITO_LOGIN_FALLITO, 'Accesso portale fallito'),
+        (ESITO_PASSWORD_MYTABA, 'Password myTaba errata'),
+        (ESITO_SERVIZIO, 'Errore servizio'),
+        (ESITO_RATE_LIMIT, 'Rate limit'),
+        (ESITO_VALIDAZIONE, 'Validazione'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='credenziali_portali_audit')
+    portale = models.CharField(max_length=16, choices=PORTALE_CHOICES)
+    esito = models.CharField(max_length=32, choices=ESITO_CHOICES)
+    creato_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Audit credenziali portali'
+        verbose_name_plural = 'Audit credenziali portali'
+        ordering = ['-creato_il', '-id']
+        indexes = [
+            models.Index(fields=['user', 'creato_il']),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id} {self.portale} {self.esito}'

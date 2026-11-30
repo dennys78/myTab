@@ -16,6 +16,7 @@ import OrdineGratta from './OrdineGratta';
 import OrdineTabacchi from './OrdineTabacchi';
 import StatisticheGiacenze from './StatisticheGiacenze';
 import IncassiOggi from './IncassiOggi';
+import CredenzialiPortali from './CredenzialiPortali';
 import InstallPwa from './InstallPwa';
 import WebPushSetup from './WebPushSetup';
 import PushNotifyButton from './PushNotifyButton';
@@ -681,6 +682,8 @@ function AppShell() {
           ordiniSection === 'tabacchi' ? <OrdineTabacchi /> : <OrdineGratta />
         ) : currentView === 'statistiche' ? (
           statisticheSection === 'incassi' ? <IncassiOggi /> : <StatisticheGiacenze />
+        ) : currentView === 'credenziali-portali' ? (
+          <CredenzialiPortali />
         ) : (
           <>
             <h1>{currentView === 'chiusure' ? 'Chiusure Cassa' : 'Panoramica'}</h1>
