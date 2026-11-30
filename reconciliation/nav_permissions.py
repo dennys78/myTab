@@ -8,7 +8,6 @@ SIDEBAR_ITEMS = [
     {'id': 'ricevute', 'label': 'Ricevute', 'admin_only': False},
     {'id': 'ordini', 'label': 'Ordini', 'admin_only': False},
     {'id': 'statistiche', 'label': 'Statistiche', 'admin_only': False},
-    {'id': 'credenziali-portali', 'label': 'Credenziali portali', 'admin_only': True},
     {'id': 'impostazioni', 'label': 'Impostazioni', 'admin_only': False},
 ]
 
@@ -31,12 +30,8 @@ def normalize_sidebar_menu(menu_ids, is_admin):
             selected.insert(selected.index('ordini') + 1, 'statistiche')
         else:
             selected.append('statistiche')
-    # Menu salvati prima di Credenziali portali: solo admin.
-    if is_admin and 'credenziali-portali' not in selected:
-        if 'impostazioni' in selected:
-            selected.insert(selected.index('impostazioni'), 'credenziali-portali')
-        else:
-            selected.append('credenziali-portali')
+    # Voce sidebar rimossa: ora è sotto Impostazioni.
+    selected = [item_id for item_id in selected if item_id != 'credenziali-portali']
     if not is_admin:
         admin_ids = {item['id'] for item in SIDEBAR_ITEMS if item['admin_only']}
         selected = [item_id for item_id in selected if item_id not in admin_ids]

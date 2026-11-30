@@ -78,6 +78,7 @@ function AppShell() {
   const settingsSubsections = isAdmin
     ? [
         { id: 'azienda', label: 'Azienda e portale' },
+        { id: 'credenziali', label: 'Credenziali portali' },
         { id: 'rettifiche', label: 'Rettifiche' },
         { id: 'reparti', label: 'Reparti' },
         { id: 'utenti', label: 'Utenti' },
@@ -137,9 +138,9 @@ function AppShell() {
     const params = new URLSearchParams(window.location.search);
     const view = params.get('view');
     if (!view) return;
-    if (view === 'reparti' || view === 'utenti') {
+    if (view === 'reparti' || view === 'utenti' || view === 'credenziali' || view === 'credenziali-portali') {
       if (isAdmin) {
-        setSettingsSection(view);
+        setSettingsSection(view === 'credenziali-portali' ? 'credenziali' : view);
         setSettingsOpen(true);
         setCurrentView('impostazioni');
       }
@@ -659,6 +660,8 @@ function AppShell() {
             <RepartiManager />
           ) : settingsSection === 'utenti' ? (
             <GestioneUtenti />
+          ) : settingsSection === 'credenziali' ? (
+            <CredenzialiPortali />
           ) : (
             <Impostazioni section={settingsSection} />
           )
@@ -682,8 +685,6 @@ function AppShell() {
           ordiniSection === 'tabacchi' ? <OrdineTabacchi /> : <OrdineGratta />
         ) : currentView === 'statistiche' ? (
           statisticheSection === 'incassi' ? <IncassiOggi /> : <StatisticheGiacenze />
-        ) : currentView === 'credenziali-portali' ? (
-          <CredenzialiPortali />
         ) : (
           <>
             <h1>{currentView === 'chiusure' ? 'Chiusure Cassa' : 'Panoramica'}</h1>

@@ -220,8 +220,11 @@ export default function CredenzialiPortali() {
                     <dd>{formatQuando(info.aggiornato_il) || '—'}</dd>
                   </div>
                 </dl>
-                {!online && info.errore && (
-                  <p className="cred-hint">{info.errore}</p>
+                {!online && (
+                  <p className="cred-hint">
+                    {info.errore || 'Servizio non raggiungibile dal server.'}
+                    {' '}Puoi comunque impostare utente/password: il salvataggio riproverà il collegamento.
+                  </p>
                 )}
 
                 {!aperto && !inVerifica && (
@@ -229,8 +232,12 @@ export default function CredenzialiPortali() {
                     <button
                       type="button"
                       className="tab-btn"
-                      disabled={!online || busy || !info.utente}
-                      title={!info.utente ? 'Nessun utente configurato' : 'Prova login con le credenziali già salvate'}
+                      disabled={busy || !info.utente}
+                      title={
+                        !info.utente
+                          ? 'Imposta prima utente e password'
+                          : 'Prova login con le credenziali già salvate'
+                      }
                       onClick={() => apriVerifica(item.id)}
                     >
                       <ShieldCheck size={16} aria-hidden="true" />
@@ -239,10 +246,10 @@ export default function CredenzialiPortali() {
                     <button
                       type="button"
                       className="tab-btn primary"
-                      disabled={!online || busy}
+                      disabled={busy}
                       onClick={() => apriForm(item.id)}
                     >
-                      Cambia credenziali
+                      {info.utente ? 'Cambia credenziali' : 'Inserisci credenziali'}
                     </button>
                   </div>
                 )}
@@ -309,7 +316,7 @@ export default function CredenzialiPortali() {
                       />
                     </label>
                     <label>
-                      <span>Nuova password</span>
+                      <span>{portali?.[editing]?.utente ? 'Nuova password' : 'Password'}</span>
                       <div className="cred-pwd">
                         <input
                           type={form.showPwd ? 'text' : 'password'}

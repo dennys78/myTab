@@ -9,7 +9,6 @@ import {
   ScrollText,
   ClipboardList,
   ChartColumn,
-  KeyRound,
 } from 'lucide-react';
 
 export const SIDEBAR_ITEMS = [
@@ -22,7 +21,6 @@ export const SIDEBAR_ITEMS = [
   { id: 'ricevute', label: 'Ricevute', icon: ScrollText, adminOnly: false },
   { id: 'ordini', label: 'Ordini', icon: ClipboardList, adminOnly: false },
   { id: 'statistiche', label: 'Statistiche', icon: ChartColumn, adminOnly: false },
-  { id: 'credenziali-portali', label: 'Credenziali portali', icon: KeyRound, adminOnly: true },
   { id: 'impostazioni', label: 'Impostazioni', icon: Settings, adminOnly: false, pushToBottom: true },
 ];
 
@@ -44,12 +42,9 @@ export function normalizeSidebarMenu(role, menuIds) {
     if (idx >= 0) selected.splice(idx + 1, 0, 'statistiche');
     else selected.push('statistiche');
   }
-  // Menu salvati prima di Credenziali portali: solo admin.
-  if (isAdmin && !selected.includes('credenziali-portali')) {
-    const idx = selected.indexOf('impostazioni');
-    if (idx >= 0) selected.splice(idx, 0, 'credenziali-portali');
-    else selected.push('credenziali-portali');
-  }
+  // Voce sidebar rimossa: ora è sotto Impostazioni.
+  const legacy = selected.indexOf('credenziali-portali');
+  if (legacy >= 0) selected.splice(legacy, 1);
   if (!isAdmin) {
     const adminIds = new Set(SIDEBAR_ITEMS.filter(item => item.adminOnly).map(item => item.id));
     for (let i = selected.length - 1; i >= 0; i -= 1) {
