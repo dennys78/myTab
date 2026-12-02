@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from reconciliation.tabacchi_preordine import (
     calcola_righe,
+    cerca_anagrafica,
     codice_aams_logista,
     famiglia_da_categoria,
     find_soffice,
@@ -150,6 +151,25 @@ class FormulaTabacchiTests(TestCase):
             (ultimo - timedelta(days=28)).isoformat(): 9,  # fuori finestra
         }
         self.assertEqual(settimane_vendite(vendite, ultimo), [5, 5, 4, 1])
+
+    def test_cerca_anagrafica_blu_match_blue(self):
+        """«marlboro silver blu» trova SILVER BLUE (prefisso blu→blue)."""
+        dati = {
+            'anagrafica': [{
+                'aams': '2616',
+                'descrizione': 'MARLBORO SILVER BLUE KS DA 20  A.',
+                'categoria': 'SIGARETTE',
+                'tipo': 'tabacco',
+                'prezzo': 6.0,
+                'prezzo_kg': 300,
+                'minimo_grammi': 200,
+                'pacstecca': 0,
+                'giacenza': 0,
+            }],
+        }
+        risultati = cerca_anagrafica(dati, 'marlboro silver blu')
+        self.assertEqual([r['aams'] for r in risultati], ['2616'])
+        self.assertEqual(cerca_anagrafica(dati, '2616')[0]['aams'], '2616')
 
     def test_calcola_righe_sintetiche(self):
         ultimo = date(2026, 11, 16)

@@ -399,6 +399,27 @@ def anagrafica_da_payload(dati_agente):
     return catalogo
 
 
+def _token_in_descrizione(token, descrizione):
+    """True se il token compare nella descrizione (parola intera, prefisso o sottostringa)."""
+    if not token:
+        return True
+    desc = descrizione.lower()
+    if token in desc:
+        return True
+    return any(parola.startswith(token) for parola in desc.split())
+
+
+def _match_descrizione(query, descrizione):
+    """Tutte le parole della query devono trovare un pezzo nella descrizione (blu → blue)."""
+    testo = ' '.join(str(query or '').strip().lower().split())
+    if not testo:
+        return True
+    desc = ' '.join(str(descrizione or '').lower().split())
+    if testo in desc:
+        return True
+    return all(_token_in_descrizione(token, desc) for token in testo.split())
+
+
 def cerca_anagrafica(dati_agente, query, *, limit=20, escludi=None):
     """Cerca per codice AAMS o descrizione; `escludi` = set di aams già in ordine."""
     testo = ' '.join(str(query or '').strip().lower().split())
@@ -417,7 +438,7 @@ def cerca_anagrafica(dati_agente, query, *, limit=20, escludi=None):
                 or (testo_aams and testo_aams == aams_norm)
                 or (testo.isdigit() and testo_aams and testo_aams in aams_norm)
             )
-            if not match_codice and testo not in desc_l:
+            if not match_codice and not _match_descrizione(testo, desc_l):
                 continue
         risultati.append({
             'aams': item['aams'],
