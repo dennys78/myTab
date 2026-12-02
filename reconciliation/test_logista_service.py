@@ -288,3 +288,23 @@ class LogistaApiTests(TestCase):
         self.assertEqual(job['stato'], LogistaInvioJob.ERRORE)
         self.assertIn('WebT non risponde', job['errore'])
         self.assertNotIn('chiave-segreta', json.dumps(job))
+
+    def test_senza_webhook_n8n_notifica_telegram(self):
+        """Senza N8N_TABACCHI_WEBHOOK_URL resta il canale Telegram myTaba."""
+        from reconciliation.logista_service import _notifica_sicura
+
+        response, _ = self._invia()
+        job_id = response.json()['job_id']
+        LogistaInvioJob.objects.filter(id=job_id).update(stato=LogistaInvioJob.ERRORE, errore='x')
+        with patch(
+            'reconciliation.logista_service.notifica_telegram',
+            return_value={'ok': True, 'consegnate': 1},
+        ) as telegram, patch(
+            'reconciliation.logista_service.notifica_n8n',
+            return_value={'ok': False, 'motivo': 'N8N_TABACCHI_WEBHOOK_URL non impostato'},
+        ) as n8n:
+            _notifica_sicura(job_id)
+        telegram.assert_called_once()
+        n8n.assert_called_once()
+        esito = LogistaInvioJob.objects.get(id=job_id).notifica_esito
+        self.assertEqual(esito['consegnato_da'], 'telegram')

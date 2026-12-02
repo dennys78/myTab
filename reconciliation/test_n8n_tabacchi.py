@@ -149,6 +149,8 @@ class NotificaN8nTests(_Base):
         self.assertEqual(body['pezzi_altri'], 4)
         self.assertEqual(body['valore_stimato'], 522.0)
         self.assertEqual(base64.b64decode(body['foto_jpeg_base64']), foto)
+        self.assertIn('✅ Ordine Logista INVIATO', body['testo'])
+        self.assertIn('ORD-9', body['testo'])
         self.assertNotIn('errore', body)
         self.assertNotIn('righe_presenti', body)
 
@@ -208,11 +210,67 @@ class NotificaN8nTests(_Base):
             risposta.__enter__.return_value = risposta
             risposta.__exit__.return_value = False
         with patch('urllib.request.urlopen', side_effect=risposte) as urlopen, \
-                patch('reconciliation.logista_service.close_old_connections'):
+                patch('reconciliation.logista_service.close_old_connections'), \
+                patch('reconciliation.logista_service.notifica_telegram') as telegram:
             esegui_job(job.id, [{'codice': '0201', 'qta': '1,8'}])
         self.assertEqual(urlopen.call_count, 2)
         self.assertEqual(urlopen.call_args_list[1][0][0].full_url, WEBHOOK)
-        self.assertEqual(json.loads(urlopen.call_args_list[1][0][0].data)['stato'], 'attesa_conferma')
+        body = json.loads(urlopen.call_args_list[1][0][0].data)
+        self.assertEqual(body['stato'], 'attesa_conferma')
+        self.assertIn('testo', body)
+        telegram.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.notifica_esito['consegnato_da'], 'n8n')
+        self.assertTrue(job.notifica_esito['n8n']['ok'])
+        self.assertNotIn('telegram', job.notifica_esito)
+
+    def test_n8n_ok_non_chiama_telegram(self):
+        from reconciliation.logista_service import _notifica_sicura
+
+        job = self._job(stato=LogistaInvioJob.ERRORE, errore='x')
+        with patch('reconciliation.logista_service.notifica_n8n', return_value={'ok': True}) as n8n, \
+                patch('reconciliation.logista_service.notifica_telegram') as telegram:
+            _notifica_sicura(job.id)
+        n8n.assert_called_once()
+        telegram.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.notifica_esito['consegnato_da'], 'n8n')
+
+    def test_n8n_fallito_riserva_telegram(self):
+        from reconciliation.logista_service import _notifica_sicura
+
+        job = self._job(stato=LogistaInvioJob.ERRORE, errore='x')
+        with patch(
+            'reconciliation.logista_service.notifica_n8n',
+            return_value={'ok': False, 'motivo': 'giù'},
+        ) as n8n, patch(
+            'reconciliation.logista_service.notifica_telegram',
+            return_value={'ok': True, 'consegnate': 1},
+        ) as telegram:
+            _notifica_sicura(job.id)
+        n8n.assert_called_once()
+        telegram.assert_called_once()
+        job.refresh_from_db()
+        self.assertEqual(job.notifica_esito['consegnato_da'], 'telegram')
+        self.assertFalse(job.notifica_esito['n8n']['ok'])
+        self.assertTrue(job.notifica_esito['telegram']['ok'])
+
+    def test_comando_prova_via_n8n(self):
+        from django.core.management import call_command
+
+        uscita = io.StringIO()
+        with patch('urllib.request.urlopen', return_value=_ok()) as urlopen:
+            call_command('prova_notifica_logista', '--company', str(self.company.id), stdout=uscita)
+        richiesta = urlopen.call_args[0][0]
+        self.assertEqual(richiesta.full_url, WEBHOOK)
+        self.assertEqual(richiesta.get_header('X-api-key'), TOKEN)
+        body = json.loads(richiesta.data)
+        self.assertEqual(body, {
+            'evento': 'prova',
+            'testo': '🧪 Prova notifica ordine tabacchi da myTaba',
+        })
+        self.assertIn('n8n', uscita.getvalue().lower())
+        self.assertIn('consegnata', uscita.getvalue().lower())
 
 
 BOT = 'bot-token-segreto'
@@ -378,6 +436,23 @@ class NotificaTelegramTests(_Base):
         chat.return_value = []
         with self.assertRaises(CommandError), self.assertLogs('reconciliation.logista_telegram', level='WARNING'):
             call_command('prova_notifica_logista', '--company', str(self.company.id), stdout=io.StringIO())
+
+    def test_senza_webhook_solo_telegram(self, _chat):
+        from reconciliation.logista_service import _notifica_sicura
+
+        job = self._job(stato=LogistaInvioJob.ERRORE, errore='x')
+        with patch(
+            'reconciliation.logista_service.notifica_telegram',
+            return_value={'ok': True, 'consegnate': 1},
+        ) as telegram, patch(
+            'reconciliation.logista_service.notifica_n8n',
+            return_value={'ok': False, 'motivo': 'N8N_TABACCHI_WEBHOOK_URL non impostato'},
+        ) as n8n:
+            _notifica_sicura(job.id)
+        telegram.assert_called_once()
+        n8n.assert_called_once()
+        job.refresh_from_db()
+        self.assertEqual(job.notifica_esito['consegnato_da'], 'telegram')
 
     def test_errore_rete_solo_log_senza_token(self, _chat):
         from reconciliation.logista_service import notifica_telegram

@@ -284,6 +284,7 @@ def payload_n8n(job: LogistaInvioJob) -> dict:
         foto = foto_esito(job)
         if foto:
             payload['foto_jpeg_base64'] = base64.b64encode(foto).decode('ascii')
+    payload['testo'] = testo_telegram(job)
     return payload
 
 
@@ -412,26 +413,48 @@ def notifica_telegram(job: LogistaInvioJob) -> dict:
     )
 
 
+def _esegui_notifica(nome: str, notifica, job: LogistaInvioJob) -> dict:
+    try:
+        return notifica(job)
+    except Exception as exc:
+        logger.exception('notifica %s job Logista %s non riuscita', nome, job.id)
+        return {'ok': False, 'motivo': f'eccezione {type(exc).__name__}'}
+
+
 def _notifica_sicura(job_id: int) -> None:
+    """Canale principale: n8n (bot ARLO). Riserva: bot Telegram myTaba solo se n8n fallisce."""
     try:
         job = LogistaInvioJob.objects.select_related('preordine', 'company').get(id=job_id)
     except Exception:
         logger.exception('notifiche job Logista %s: job non leggibile', job_id)
         return
     esito = {'quando': timezone.localtime().isoformat(timespec='seconds'), 'stato': job.stato}
-    for nome, notifica in (('telegram', notifica_telegram), ('n8n', notifica_n8n)):
-        try:
-            esito[nome] = notifica(job)
-        except Exception as exc:
-            logger.exception('notifica %s job Logista %s non riuscita', nome, job_id)
-            esito[nome] = {'ok': False, 'motivo': f'eccezione {type(exc).__name__}'}
+    url_n8n, _token = n8n_tabacchi_config()
+    if url_n8n:
+        esito['n8n'] = _esegui_notifica('n8n', notifica_n8n, job)
+        if (esito['n8n'] or {}).get('ok'):
+            esito['consegnato_da'] = 'n8n'
+        else:
+            esito['telegram'] = _esegui_notifica('telegram', notifica_telegram, job)
+            esito['consegnato_da'] = 'telegram' if (esito['telegram'] or {}).get('ok') else None
+    else:
+        # Senza webhook n8n: comportamento storico (Telegram + tentativo n8n no-op).
+        esito['telegram'] = _esegui_notifica('telegram', notifica_telegram, job)
+        esito['n8n'] = _esegui_notifica('n8n', notifica_n8n, job)
+        if (esito['telegram'] or {}).get('ok'):
+            esito['consegnato_da'] = 'telegram'
+        elif (esito['n8n'] or {}).get('ok'):
+            esito['consegnato_da'] = 'n8n'
+        else:
+            esito['consegnato_da'] = None
     telegram = esito.get('telegram') or {}
+    n8n = esito.get('n8n') or {}
     logger.info(
-        'notifiche job Logista %s (%s): telegram %s%s, n8n %s',
-        job_id, job.stato,
-        'OK' if telegram.get('ok') else 'NON consegnata',
+        'notifiche job Logista %s (%s): consegnato_da=%s, n8n %s, telegram %s%s',
+        job_id, job.stato, esito.get('consegnato_da'),
+        'OK' if n8n.get('ok') else (n8n.get('motivo') or 'non tentata/fallita'),
+        'OK' if telegram.get('ok') else 'NON consegnata/non tentata',
         f" ({telegram.get('motivo')})" if telegram.get('motivo') else '',
-        'OK' if (esito.get('n8n') or {}).get('ok') else (esito.get('n8n') or {}).get('motivo', 'fallita'),
     )
     try:
         LogistaInvioJob.objects.filter(id=job_id).update(notifica_esito=esito)
