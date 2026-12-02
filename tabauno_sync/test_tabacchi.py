@@ -94,6 +94,74 @@ class ExtractTabacchiTests(unittest.TestCase):
         self.assertEqual(ana['999']['descrizione'], 'SENZA VENDITE')
         self.assertNotIn('vendite_giornaliere', ana['999'])
         self.assertNotIn('999', by_aams)
+        self.assertEqual(payload['anagrafica_fonte'], 'negozio')
+
+    def test_anagrafica_include_disponibili_ordine_tab(self):
+        """Prodotti solo in OrdineTab.db (Disponibili Logista) entrano nel catalogo."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        tabauno = root / 'TabaUno.db'
+        storico = root / 'TabaUnoStorico.db'
+        magx = root / 'Db_MagX.db'
+        ordine_tab = root / 'OrdineTab.db'
+        _db(tabauno, """
+            CREATE TABLE tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO tabacchi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (1, '201', 'CHESTERFIELD BLUE KS', 'SIGARETTE', 5.8, 290, 200, 10),
+            ]),
+        ])
+        _db(ordine_tab, """
+            CREATE TABLE Tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Tabacchi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (1, '201', 'CHESTERFIELD BLUE KS LOGISTA', 'SIGARETTE', 5.8, 290, 200, 0),
+                (2, '21808', 'AVANTI AMMEZZATO CLASSICO', 'SIGARI', 12.5, 0, 5, 0),
+            ]),
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (1, 'ED052', 'BLU ACE KIT', 'SIGARETTE ELETTRONICHE', 34.9, 1, 5, 0),
+            ]),
+        ])
+        _db(storico, """
+            CREATE TABLE StoricoCassa (
+                Data TEXT, CodiceSettore TEXT, IdArticolo TEXT, Qta REAL
+            );
+        """, [
+            ('INSERT INTO StoricoCassa VALUES (?, ?, ?, ?)', [
+                ('2026-11-16', '01', '201', 1),
+            ]),
+        ])
+        _db(magx, """
+            CREATE TABLE Tabacchi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+            CREATE TABLE Dispositivi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+        """)
+        payload = extract_tabacchi_data(
+            tabauno, storico, magx, '2026-11-17', ordine_tab_db=str(ordine_tab),
+        )
+        ana = {row['aams']: row for row in payload['anagrafica']}
+        self.assertEqual(payload['anagrafica_fonte'], 'ordine_tab+negozio')
+        self.assertIn('21808', ana)
+        self.assertEqual(ana['21808']['descrizione'], 'AVANTI AMMEZZATO CLASSICO')
+        self.assertEqual(ana['21808']['tipo'], 'tabacco')
+        self.assertIn('ED052', ana)
+        self.assertEqual(ana['ED052']['tipo'], 'dispositivo')
+        # OrdineTab sovrascrive la scheda negozio per i comuni.
+        self.assertEqual(ana['201']['descrizione'], 'CHESTERFIELD BLUE KS LOGISTA')
 
 
 if __name__ == '__main__':

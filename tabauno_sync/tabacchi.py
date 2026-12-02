@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from .extract import TabaUnoError, _cleanup, _table, open_readonly
 
@@ -61,12 +62,17 @@ def _require(connection, table, columns):
     return real, found
 
 
-def extract_tabacchi_data(tabauno_db, storico_db, magx_db, oggi) -> dict:
-    """Legge anagrafica, vendite e giacenze. oggi è la data della richiesta, non il periodo."""
+def extract_tabacchi_data(tabauno_db, storico_db, magx_db, oggi, ordine_tab_db=None) -> dict:
+    """Legge anagrafica, vendite e giacenze. oggi è la data della richiesta, non il periodo.
+
+    L'elenco «fuori statistica» usa il catalogo disponibili di OrdineTab.db (Tabacchi +
+    Dispositivi Logista), unito all'anagrafica negozio in TabaUno.db.
+    """
     _day(oggi)
     main = open_readonly(tabauno_db)
     storico = None
     magx = None
+    ordine_tab = None
     try:
         if not storico_db:
             raise TabaUnoError('Database storico non indicato.')
@@ -74,13 +80,17 @@ def extract_tabacchi_data(tabauno_db, storico_db, magx_db, oggi) -> dict:
             raise TabaUnoError('Database magazzino non indicato.')
         storico = open_readonly(storico_db)
         magx = open_readonly(magx_db)
-        return _read(main, storico, magx)
+        if ordine_tab_db and Path(ordine_tab_db).is_file():
+            ordine_tab = open_readonly(ordine_tab_db)
+        return _read(main, storico, magx, ordine_tab=ordine_tab)
     finally:
         _cleanup(main)
         if storico is not None:
             _cleanup(storico)
         if magx is not None:
             _cleanup(magx)
+        if ordine_tab is not None:
+            _cleanup(ordine_tab)
 
 
 def _read_anagrafica_tabacchi(main) -> dict:
@@ -206,12 +216,29 @@ def _read_giacenze(magx, table_name, stock_start, ultimo) -> dict:
     return giacenze
 
 
-def _read(main, storico, magx) -> dict:
+def _read_anagrafica_disponibili(ordine_tab) -> dict:
+    """Catalogo ordinabile Logista da OrdineTab.db (comparto Disponibili)."""
+    if ordine_tab is None:
+        return {}
+    disponibili = _read_anagrafica_tabacchi(ordine_tab)
+    for aams, info in _read_anagrafica_dispositivi(ordine_tab).items():
+        disponibili.setdefault(aams, info)
+    return disponibili
+
+
+def _read(main, storico, magx, *, ordine_tab=None) -> dict:
+    # Anagrafica negozio (venduti / giacenze locali).
     anagrafica = _read_anagrafica_tabacchi(main)
     dispositivi = _read_anagrafica_dispositivi(main)
     for aams, info in dispositivi.items():
         # I codici dispositivo non devono sovrascrivere i tabacchi AAMS.
         anagrafica.setdefault(aams, info)
+
+    # Catalogo Disponibili (OrdineTab): prodotti ordinabili Logista, anche non ancora
+    # presenti in anagrafica negozio. Sovrascrive prezzo/minimo se già noti.
+    disponibili = _read_anagrafica_disponibili(ordine_tab)
+    for aams, info in disponibili.items():
+        anagrafica[aams] = info
 
     sales_table, _sales_cols = _require(
         storico, 'StoricoCassa', ('Data', 'IdArticolo', 'Qta', 'CodiceSettore'),
@@ -270,6 +297,7 @@ def _read(main, storico, magx) -> dict:
     return {
         'articoli': articoli,
         'anagrafica': catalogo,
+        'anagrafica_fonte': 'ordine_tab+negozio' if disponibili else 'negozio',
         'giorni_apertura': [_iso(day) for day in aperture],
         'ultimo_giorno_chiuso': _iso(ultimo) if ultimo else None,
         'letto_alle': datetime.now().astimezone().isoformat(timespec='seconds'),

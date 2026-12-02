@@ -1034,7 +1034,7 @@ export default function OrdineTabacchi() {
             <section className="tab-manuale">
               <div className="tab-manuale-head">
                 <strong>Aggiungi articolo fuori statistica</strong>
-                <span>Cerca in anagrafica per codice AAMS o descrizione · giacenza e vendite a zero</span>
+                <span>Cerca nei disponibili Logista (OrdineTab) per AAMS o descrizione · giacenza e vendite a zero</span>
               </div>
               {manualeCatalogoCompleto === false && (
                 <p className="tab-empty tab-empty-warn">
@@ -1088,7 +1088,7 @@ export default function OrdineTabacchi() {
                       Nessun risultato per «{manualeQuery.trim()}».
                       {manualeCatalogoCompleto === false
                         ? ' Aggiorna l’agente e rifai la lettura da PC.'
-                        : ' Se il codice non è in anagrafica TabaUno non si può aggiungere da qui.'}
+                        : ' Se il codice non è nei disponibili Logista (OrdineTab) non si può aggiungere da qui.'}
                     </p>
                   )}
                 </div>

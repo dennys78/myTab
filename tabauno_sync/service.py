@@ -33,6 +33,7 @@ def load_config(path) -> dict:
     config.setdefault('poll_seconds', 10)
     config.setdefault('log_dir', 'logs')
     config.setdefault('ordine_logista_path', '')
+    config.setdefault('ordine_tab_db', '')
     return config
 
 
@@ -41,6 +42,16 @@ def ordine_logista_path(config) -> Path:
     if configured:
         return Path(configured)
     return Path(config['tabauno_db']).resolve().parent / 'Ordine_Logista.xls'
+
+
+def ordine_tab_path(config) -> Path | None:
+    """OrdineTab.db = catalogo Disponibili Logista (tabacchi + dispositivi ordinabili)."""
+    configured = str(config.get('ordine_tab_db') or '').strip()
+    if configured:
+        path = Path(configured)
+        return path if path.is_file() else None
+    sibling = Path(config['tabauno_db']).resolve().parent / 'OrdineTab.db'
+    return sibling if sibling.is_file() else None
 
 
 def _logger(config) -> logging.Logger:
@@ -188,11 +199,13 @@ def _extract_request(config, payload):
     if tipo == 'preordine_tabacchi':
         if not config.get('magx_db'):
             raise TabaUnoError('Config: manca magx_db.')
+        ordine_tab = ordine_tab_path(config)
         return extract_tabacchi_data(
             config['tabauno_db'],
             config.get('storico_db') or None,
             config.get('magx_db'),
             day,
+            ordine_tab_db=str(ordine_tab) if ordine_tab else None,
         )
     if tipo == 'deposita_ordine_logista':
         return _deposita_ordine_logista(config, payload.get('id'))

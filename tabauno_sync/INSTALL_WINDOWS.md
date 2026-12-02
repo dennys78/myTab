@@ -20,6 +20,7 @@ Serve Python 3, da python.org, con "Add python.exe to PATH". Non servono libreri
 2. Copia `config.example.json` in `config.json`.
 3. Compila `config.json`:
    - `tabauno_db`, `storico_db` e `magx_db`: percorsi veri, con due barre nel JSON (`C:\\TabaUno\\DB\\TabaUno.db`, `Db_MagX.db` nella stessa cartella)
+   - `ordine_tab_db`: catalogo Disponibili Logista (`OrdineTab.db`, stessa cartella). Se omesso, l'agente cerca `OrdineTab.db` accanto a `tabauno_db`
    - `ordine_logista_path`: dove scrivere `Ordine_Logista.xls` (di solito `C:\\TabaUno\\DB\\Ordine_Logista.xls`). Se omesso, usa la stessa cartella di `tabauno_db`
    - `mytab_url`: `https://www.my-tab.uk`
    - `agent_token`: il token appena generato
