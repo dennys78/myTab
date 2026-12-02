@@ -170,6 +170,21 @@ def media_riferimento(vendite, giacenze, giorni_apertura, ultimo, pacchetti_per_
     return media, esclusi
 
 
+def settimane_vendite(vendite, ultimo):
+    """Totali pezzi per le 4 settimane precedenti: S1 finisce in U, poi S2, S3, S4."""
+    ultimo = _day(ultimo)
+    sales = {_day(key): _decimal(value) for key, value in (vendite or {}).items()}
+    totali = []
+    for index in range(4):
+        end = ultimo - timedelta(days=7 * index)
+        start = end - timedelta(days=6)
+        totali.append(int(sum(
+            (qty for day, qty in sales.items() if start <= day <= end),
+            ZERO,
+        )))
+    return totali
+
+
 def normalizza_scorta_pct(value, default=DEFAULT_SCORTA_PCT):
     try:
         pct = int(value)
@@ -282,8 +297,9 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
                 scartati.append({'aams': aams, 'motivo': kg_or_reason})
                 continue
             kg_per_unita = kg_or_reason
+        vendite = articolo.get('vendite_giornaliere') or {}
         media, _esclusi = media_riferimento(
-            articolo.get('vendite_giornaliere') or {},
+            vendite,
             articolo.get('giacenze_fine_giorno') or {},
             aperture,
             ultimo,
@@ -318,6 +334,7 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
             'kg_per_unita': kg_per_unita,
             'giacenza': _decimal(articolo.get('giacenza')),
             'media': media,
+            'settimane': settimane_vendite(vendite, ultimo),
             'giorni_fine': giorni_fine,
             'data_fine': _iso(data_fine) if data_fine else None,
             'urgenza': urgenza,
@@ -448,6 +465,7 @@ def riga_manuale_da_anagrafica(scheda, unita):
         'kg_per_unita': kg_per_unita,
         'giacenza': ZERO,
         'media': ZERO,
+        'settimane': [0, 0, 0, 0],
         'data_fine': None,
         'unita_proposte': 0,
         'unita': pezzi,

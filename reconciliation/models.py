@@ -595,6 +595,7 @@ class TabacchiPreordineRiga(models.Model):
     kg_per_unita = models.DecimalField(max_digits=10, decimal_places=3, default=0)
     giacenza = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     media = models.DecimalField(max_digits=12, decimal_places=4, default=0)
+    settimane = models.JSONField(default=list, blank=True)
     data_fine = models.DateField(null=True, blank=True)
     unita_proposte = models.PositiveIntegerField(default=0)
     unita = models.PositiveIntegerField(default=0)

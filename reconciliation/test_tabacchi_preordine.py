@@ -25,6 +25,7 @@ from reconciliation.tabacchi_preordine import (
     proposta_unita,
     quantita_logista,
     righe_export_logista,
+    settimane_vendite,
     unita_ordine,
     unita_ordine_dispositivo,
     workbook_stream_ends_at_eof,
@@ -138,6 +139,18 @@ class FormulaTabacchiTests(TestCase):
         self.assertEqual(esclusi, 1)
         self.assertEqual(media, Decimal('28') / Decimal('6'))
 
+    def test_settimane_vendite_quattro_blocchi(self):
+        ultimo = date(2026, 11, 16)
+        vendite = {
+            ultimo.isoformat(): 3,  # S1
+            (ultimo - timedelta(days=6)).isoformat(): 2,  # S1
+            (ultimo - timedelta(days=7)).isoformat(): 5,  # S2
+            (ultimo - timedelta(days=14)).isoformat(): 4,  # S3
+            (ultimo - timedelta(days=21)).isoformat(): 1,  # S4
+            (ultimo - timedelta(days=28)).isoformat(): 9,  # fuori finestra
+        }
+        self.assertEqual(settimane_vendite(vendite, ultimo), [5, 5, 4, 1])
+
     def test_calcola_righe_sintetiche(self):
         ultimo = date(2026, 11, 16)
         aperture = [(ultimo - timedelta(days=i)).isoformat() for i in range(0, 21, 1)]
@@ -167,6 +180,8 @@ class FormulaTabacchiTests(TestCase):
         self.assertEqual(len(righe), 1)
         self.assertEqual(righe[0]['pacchetti_per_unita'], 10)
         self.assertGreater(righe[0]['unita'], 0)
+        self.assertEqual(len(righe[0]['settimane']), 4)
+        self.assertEqual(righe[0]['settimane'][0], 5 * 7)
         self.assertEqual(righe[0]['famiglia'], 'Sigarette')
 
 

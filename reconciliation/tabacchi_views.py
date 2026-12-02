@@ -181,6 +181,7 @@ def _riga_json(riga, distanza, giorni, inizio, scorta_pct=DEFAULT_SCORTA_PCT, da
         'kg_per_unita': numero_json(riga.kg_per_unita, 3),
         'giacenza': numero_json(riga.giacenza),
         'media': float(riga.media),
+        'settimane': list(riga.settimane or [0, 0, 0, 0]),
         'giorni_fine': giorni_fine,
         'data_fine': data_fine,
         'urgenza': urgenza_data_fine(giorni_fine, distanza, giorni),
@@ -261,6 +262,7 @@ def _crea_righe(preordine, dati):
             kg_per_unita=riga['kg_per_unita'],
             giacenza=riga['giacenza'],
             media=riga['media'],
+            settimane=riga.get('settimane') or [0, 0, 0, 0],
             data_fine=parse_date(riga['data_fine']) if riga.get('data_fine') else None,
             unita_proposte=riga['unita_proposte'],
             unita=riga['unita'],
@@ -338,6 +340,7 @@ def _crea_riga_manuale(preordine, scheda, unita):
         esistente.importo = dati['importo']
         esistente.media = Decimal('0')
         esistente.giacenza = Decimal('0')
+        esistente.settimane = [0, 0, 0, 0]
         esistente.data_fine = None
         esistente.save()
         _salva_totali(preordine)
@@ -352,6 +355,7 @@ def _crea_riga_manuale(preordine, scheda, unita):
         kg_per_unita=dati['kg_per_unita'],
         giacenza=dati['giacenza'],
         media=dati['media'],
+        settimane=dati.get('settimane') or [0, 0, 0, 0],
         data_fine=None,
         unita_proposte=0,
         unita=dati['unita'],

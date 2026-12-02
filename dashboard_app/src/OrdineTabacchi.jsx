@@ -787,12 +787,20 @@ export default function OrdineTabacchi() {
           <span>{Number(riga.giacenza).toLocaleString('it-IT')}</span>
           <span>·</span>
           <span>{mediaTesto(riga.media)}</span>
+          {(riga.settimane || []).length > 0 && (
+            <span className="gia-trend">{(riga.settimane || []).join(' · ')}</span>
+          )}
           <span>·</span>
           {cellaResiduo(riga)}
         </div>
       </td>
       <td className="gia-col-num tab-desktop-only">{Number(riga.giacenza).toLocaleString('it-IT')}</td>
-      <td className="gia-col-num tab-desktop-only">{mediaTesto(riga.media)}</td>
+      <td className="gia-col-num tab-desktop-only">
+        {mediaTesto(riga.media)}
+        {(riga.settimane || []).length > 0 && (
+          <span className="gia-trend">{(riga.settimane || []).join(' · ')}</span>
+        )}
+      </td>
       <td className="gia-col-num tab-desktop-only">
         {cellaResiduo(riga)}
       </td>
@@ -1013,7 +1021,9 @@ export default function OrdineTabacchi() {
                       <tr>
                         <th className="gia-col-articolo">{etichettaSort('descrizione', 'Articolo')}</th>
                         <th className="gia-col-num">Giac.</th>
-                        <th className="gia-col-num">Vende/gg</th>
+                        <th className="gia-col-num" title="Media pezzi/giorno · sotto: vendite delle 4 settimane (S1 più recente)">
+                          {etichettaSort('media', 'Vende/gg')}
+                        </th>
                         <th className="gia-col-num" title={`Pacchetti che ti restano al prossimo ordine (dopo ${giorniCopertura} gg di vendita, incluso questo ordine)`}>
                           {etichettaSort('residuo', 'Al prox. ordine')}
                         </th>
@@ -1139,7 +1149,7 @@ export default function OrdineTabacchi() {
                       <tr>
                         <th className="gia-col-articolo">{etichettaSort('descrizione', 'Articolo')}</th>
                         <th className="gia-col-num">Giac.</th>
-                        <th className="gia-col-num">Vende/gg</th>
+                        <th className="gia-col-num" title="Media pezzi/giorno · sotto: vendite delle 4 settimane (S1 più recente)">Vende/gg</th>
                         <th className="gia-col-num" title={`Pacchetti che ti restano al prossimo ordine (dopo ${giorniCopertura} gg di vendita, incluso questo ordine)`}>
                           {etichettaSort('residuo', 'Al prox. ordine')}
                         </th>
