@@ -3761,17 +3761,6 @@ tbody tr:hover {
   background: var(--gia-rischio);
 }
 
-.gia-filtro-btn.gia-pct-tutti { color: #94a3b8; }
-.gia-filtro-btn.gia-pct-soglia { color: #f87171; }
-.gia-filtro-btn.gia-pct-tutti.active {
-  background: #64748b;
-  color: #fff;
-}
-.gia-filtro-btn.gia-pct-soglia.active {
-  background: #dc2626;
-  color: #fff;
-}
-
 .gia-table-wrap { overflow-x: auto; }
 
 .gia-table {
