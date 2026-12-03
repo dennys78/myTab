@@ -20,7 +20,7 @@ export default function Impostazioni({ section = 'generali' }) {
         ? 'Parametri posta'
         : 'IA ed assistenti';
   const sectionHint = showAzienda
-    ? 'Ragione sociale, acquisizione automatica Lotto/Premi dal portale, archivi e cancellazione dati.'
+    ? 'PC negozio TabaUno, ragione sociale, acquisizione Lotto/Premi, archivi e cancellazione dati.'
     : showRettifiche
       ? 'Allinea i valori di cassa alla situazione reale del punto vendita.'
       : showParametriPosta
@@ -330,7 +330,7 @@ export default function Impostazioni({ section = 'generali' }) {
   };
 
   useEffect(() => {
-    if (!showGenerali || !isAdmin) return undefined;
+    if (!showAzienda || !isAdmin) return undefined;
     let cancelled = false;
     const poll = () => {
       apiFetch('/api/tabauno/status/')
@@ -346,7 +346,7 @@ export default function Impostazioni({ section = 'generali' }) {
       cancelled = true;
       clearInterval(id);
     };
-  }, [showGenerali, isAdmin]);
+  }, [showAzienda, isAdmin]);
 
   const restartTabaunoAgent = async () => {
     if (!window.confirm('Riavviare il servizio TabaUnoAgent sul PC negozio dell’azienda attiva?')) return;
@@ -830,7 +830,10 @@ export default function Impostazioni({ section = 'generali' }) {
       </div>
       )}
 
-      {showGenerali && isAdmin && (
+      {isAdmin && (
+      <>
+      {showAzienda && (
+      <>
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.5rem' }}>
         <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem' }}>PC negozio TabaUno</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>
@@ -888,12 +891,7 @@ export default function Impostazioni({ section = 'generali' }) {
           </p>
         )}
       </div>
-      )}
 
-      {isAdmin && (
-      <>
-      {showAzienda && (
-      <>
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
           <Building2 size={20} color="var(--accent)" />
