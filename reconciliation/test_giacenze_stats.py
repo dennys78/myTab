@@ -15,7 +15,7 @@ from reconciliation.giacenze_stats import (
     is_immancabile,
     stato_giacenza,
     vendite_settimanali,
-    venduto_su_giacenza_pct,
+    rimanente_pct,
 )
 from reconciliation.models import Company, TabaUnoRequest
 
@@ -41,11 +41,14 @@ class FormulaGiacenzeTests(TestCase):
             [Decimal(10), Decimal(20), Decimal(30), Decimal(40)],
         )
 
-    def test_venduto_su_giacenza_pct(self):
-        self.assertEqual(venduto_su_giacenza_pct(40, 20), 200)
-        self.assertEqual(venduto_su_giacenza_pct(10, 40), 25)
-        self.assertEqual(venduto_su_giacenza_pct(5, 0), 100)
-        self.assertIsNone(venduto_su_giacenza_pct(0, 0))
+    def test_rimanente_pct(self):
+        # 40 venduti + 20 in stock → resta il 33%
+        self.assertEqual(rimanente_pct(40, 20), 33)
+        # 10 venduti + 40 in stock → resta il 80%
+        self.assertEqual(rimanente_pct(10, 40), 80)
+        # esaurito: resta 0%
+        self.assertEqual(rimanente_pct(5, 0), 0)
+        self.assertIsNone(rimanente_pct(0, 0))
 
     def test_stati(self):
         self.assertEqual(stato_giacenza(0, 5, 6), ESAURITO)

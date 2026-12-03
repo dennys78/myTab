@@ -357,7 +357,7 @@ export default function StatisticheGiacenze() {
                   {intestazione('descrizione', 'Articolo', '', 'gia-col-articolo')}
                   {intestazione('giacenza', 'Giac.', 'oggi')}
                   {intestazione('media', 'Media', 'pz/gg · S1…S4')}
-                  {intestazione('venduto_4_settimane', 'Venduto', '% su giacenza')}
+                  {intestazione('venduto_4_settimane', 'Venduto', '% che resta')}
                   {intestazione('data_fine', 'Fine', 'stimata')}
                   {intestazione('alla_data', 'Stimati', formattaChiusura(analisi.data_proiezione))}
                   {intestazione('stato', 'Stato', '', 'gia-col-stato')}
@@ -378,8 +378,8 @@ export default function StatisticheGiacenze() {
                     </td>
                     <td className="gia-col-num">
                       {formattaNumero(riga.venduto_4_settimane, 0)}
-                      {riga.venduto_pct != null && (
-                        <span className="gia-trend">{riga.venduto_pct}%</span>
+                      {riga.rimanente_pct != null && (
+                        <span className="gia-trend">resta {riga.rimanente_pct}%</span>
                       )}
                     </td>
                     <td className="gia-col-num" title={riga.data_fine ? formattaChiusura(riga.data_fine) : undefined}>
