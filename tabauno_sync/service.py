@@ -6,6 +6,9 @@ import json
 import logging
 import logging.handlers
 import os
+import shutil
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -171,9 +174,55 @@ def write_ordine_logista(path: Path, content: bytes) -> dict:
     }
 
 
+SERVICE_NAME = 'TabaUnoAgent'
+
+
 def _deposita_ordine_logista(config, request_id) -> dict:
     content = _request_bytes(config, f'/api/tabauno/agent/ordine-logista/{request_id}/')
     return write_ordine_logista(ordine_logista_path(config), content)
+
+
+def _find_nssm() -> Path | None:
+    local = Path(__file__).resolve().parent / 'nssm.exe'
+    if local.is_file():
+        return local
+    found = shutil.which('nssm') or shutil.which('nssm.exe')
+    return Path(found) if found else None
+
+
+def _schedule_service_restart(logger) -> None:
+    """Riavvia il servizio dopo aver confermato l'esito al portale.
+
+    Preferisce `nssm restart` in un processo distaccato; se nssm non c'è,
+    esce e lascia che NSSM (AppExit Default Restart) riparta da solo.
+    """
+    nssm = _find_nssm()
+    if nssm is not None and sys.platform.startswith('win'):
+        cmd = (
+            f'timeout /t 2 /nobreak >nul & "{nssm}" restart {SERVICE_NAME}'
+        )
+        try:
+            flags = 0
+            if hasattr(subprocess, 'DETACHED_PROCESS'):
+                flags |= subprocess.DETACHED_PROCESS
+            if hasattr(subprocess, 'CREATE_NEW_PROCESS_GROUP'):
+                flags |= subprocess.CREATE_NEW_PROCESS_GROUP
+            subprocess.Popen(
+                ['cmd', '/c', cmd],
+                close_fds=True,
+                creationflags=flags,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+            )
+            logger.info('riavvio servizio programmato via nssm (%s)', SERVICE_NAME)
+            return
+        except OSError as exc:
+            logger.warning('nssm restart non avviato: %s — fallback exit', exc)
+    if sys.platform.startswith('win'):
+        logger.info('riavvio via uscita processo (NSSM AppExit Restart)')
+        os._exit(0)
+    logger.warning('riavvio servizio non supportato su questa piattaforma')
 
 
 def _extract_request(config, payload):
@@ -211,6 +260,11 @@ def _extract_request(config, payload):
         return _deposita_ordine_logista(config, payload.get('id'))
     if tipo == 'parziali_cassa':
         return extract_parziali_cassa(config['tabauno_db'])
+    if tipo == 'riavvia_agente':
+        return {
+            'ok': True,
+            'messaggio': 'Riavvio servizio programmato',
+        }
     raise TabaUnoError(f'Tipo richiesta sconosciuto: {tipo}')
 
 
@@ -260,6 +314,8 @@ def poll_once(config, logger) -> None:
             request_id, tipo, extracted.get('data'), elapsed,
             len(extracted.get('settori') or []), extracted.get('righe_totali'),
         )
+    elif tipo == 'riavvia_agente':
+        logger.info('riavvio id=%s durata=%.3fs', request_id, elapsed)
     else:
         logger.info(
             'lettura id=%s data=%s durata=%.3fs totale=%s pagamenti=%s',
@@ -277,6 +333,8 @@ def poll_once(config, logger) -> None:
     except TabaUnoError as send_exc:
         logger.warning('esito ok non inviato id=%s: %s', request_id, send_exc)
         raise
+    if tipo == 'riavvia_agente':
+        _schedule_service_restart(logger)
 
 
 def run_agent(config_path) -> None:

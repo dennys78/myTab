@@ -332,3 +332,24 @@ class TabaUnoQueueTests(TestCase):
             content_type='application/json',
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_restart_agent_queues_and_deduplicates(self):
+        from reconciliation.models import TabaUnoRequest
+        from reconciliation.tabauno_portal import claim_next_request
+
+        first = self.client.post('/api/tabauno/agent/restart/')
+        self.assertEqual(first.status_code, 201)
+        body = first.json()
+        self.assertTrue(body['created'])
+        self.assertEqual(body['status'], 'pending')
+        self.assertTrue(body['id'])
+
+        second = self.client.post('/api/tabauno/agent/restart/')
+        self.assertEqual(second.status_code, 200)
+        self.assertFalse(second.json()['created'])
+        self.assertEqual(second.json()['id'], body['id'])
+
+        claimed = claim_next_request(self.company)
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed.id, body['id'])
+        self.assertEqual(claimed.tipo, TabaUnoRequest.TIPO_RIAVVIA_AGENTE)

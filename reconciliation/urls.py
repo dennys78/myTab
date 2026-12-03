@@ -30,6 +30,7 @@ urlpatterns = [
     path('api/tabauno/requests/',                   tabauno_portal.api_tabauno_requests),
     path('api/tabauno/requests/<int:request_id>/',  tabauno_portal.api_tabauno_request_detail),
     path('api/tabauno/agent/token/',                tabauno_portal.api_tabauno_rotate_token),
+    path('api/tabauno/agent/restart/',              tabauno_portal.api_tabauno_agent_restart),
     path('api/tabauno/agent/next/',                 tabauno_portal.api_tabauno_agent_next),
     path('api/tabauno/agent/result/<int:request_id>/', tabauno_portal.api_tabauno_agent_result),
     path('api/tabauno/agent/ordine-logista/<int:request_id>/', tabauno_portal.api_tabauno_agent_ordine_logista),

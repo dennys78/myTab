@@ -457,12 +457,14 @@ class TabaUnoRequest(models.Model):
     TIPO_PREORDINE_TABACCHI = 'preordine_tabacchi'
     TIPO_DEPOSITA_ORDINE_LOGISTA = 'deposita_ordine_logista'
     TIPO_PARZIALI_CASSA = 'parziali_cassa'
+    TIPO_RIAVVIA_AGENTE = 'riavvia_agente'
     TIPO_CHOICES = [
         (TIPO_CHIUSURA, 'Chiusura'),
         (TIPO_PREORDINE_GRATTA, 'Preordine gratta'),
         (TIPO_PREORDINE_TABACCHI, 'Preordine tabacchi'),
         (TIPO_DEPOSITA_ORDINE_LOGISTA, 'Deposita Ordine Logista'),
         (TIPO_PARZIALI_CASSA, 'Parziali cassa'),
+        (TIPO_RIAVVIA_AGENTE, 'Riavvia agente'),
     ]
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='tabauno_requests')

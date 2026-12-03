@@ -201,6 +201,39 @@ def api_tabauno_rotate_token(request):
     return JsonResponse({'status': 'success', 'token': raw})
 
 
+@require_admin
+def api_tabauno_agent_restart(request):
+    """Accoda un riavvio del servizio Windows per l'azienda attiva."""
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'error': 'Usa POST'}, status=405)
+    company, err = bind_company(request)
+    if err:
+        return err
+    expire_requests()
+    existing = TabaUnoRequest.objects.filter(
+        company=company,
+        tipo=TabaUnoRequest.TIPO_RIAVVIA_AGENTE,
+        status__in=(TabaUnoRequest.PENDING, TabaUnoRequest.PROCESSING),
+    ).order_by('created_at', 'id').first()
+    if existing:
+        return JsonResponse({
+            'status': 'success',
+            'created': False,
+            **_request_body(existing, company),
+        })
+    row = TabaUnoRequest.objects.create(
+        company=company,
+        date=timezone.localdate(),
+        tipo=TabaUnoRequest.TIPO_RIAVVIA_AGENTE,
+        requested_by=request.user,
+    )
+    return JsonResponse({
+        'status': 'success',
+        'created': True,
+        **_request_body(row, company),
+    }, status=201)
+
+
 @csrf_exempt
 def api_tabauno_agent_next(request):
     if request.method != 'GET':

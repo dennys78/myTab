@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Save, Loader2, CheckCircle, AlertCircle, Eye, EyeOff, Zap, Wallet, PiggyBank, Send, RotateCcw, Trash2, Building2, Plus, Pencil, Mail } from 'lucide-react';
+import { Save, Loader2, CheckCircle, AlertCircle, Eye, EyeOff, Zap, Wallet, PiggyBank, Send, RotateCcw, Trash2, Building2, Plus, Pencil, Mail, Wifi } from 'lucide-react';
 import { apiFetch } from './api';
 import { useAuth } from './auth';
 import PushNotificheCard from './PushNotificheCard';
@@ -60,6 +60,9 @@ export default function Impostazioni({ section = 'generali' }) {
   const [userModelSaved, setUserModelSaved] = useState(false);
   const [tabaunoToken, setTabaunoToken] = useState('');
   const [savingTabaunoToken, setSavingTabaunoToken] = useState(false);
+  const [tabaunoAgentOnline, setTabaunoAgentOnline] = useState(null);
+  const [restartingTabaunoAgent, setRestartingTabaunoAgent] = useState(false);
+  const [tabaunoRestartMsg, setTabaunoRestartMsg] = useState(null);
   const [error, setError] = useState(null);
   const [saldoCassa, setSaldoCassa] = useState('');
   const [fondoCassa, setFondoCassa] = useState('');
@@ -324,6 +327,73 @@ export default function Impostazioni({ section = 'generali' }) {
       })
       .catch(() => setError('Errore di rete.'))
       .finally(() => setSavingTabaunoToken(false));
+  };
+
+  useEffect(() => {
+    if (!showGenerali || !isAdmin) return undefined;
+    let cancelled = false;
+    const poll = () => {
+      apiFetch('/api/tabauno/status/')
+        .then(r => r.json())
+        .then(d => {
+          if (!cancelled && d.status === 'success') setTabaunoAgentOnline(!!d.agent_online);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = setInterval(poll, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [showGenerali, isAdmin]);
+
+  const restartTabaunoAgent = async () => {
+    if (!window.confirm('Riavviare il servizio TabaUnoAgent sul PC negozio dell’azienda attiva?')) return;
+    setRestartingTabaunoAgent(true);
+    setTabaunoRestartMsg(null);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/tabauno/agent/restart/', { method: 'POST' });
+      const data = await res.json();
+      if (!data.id) {
+        throw new Error(data.error || 'Impossibile accodare il riavvio.');
+      }
+      const wasOnline = !!data.agent_online;
+      setTabaunoAgentOnline(wasOnline);
+      if (!wasOnline) {
+        setTabaunoRestartMsg('Riavvio in coda: riparte quando l’agente torna online.');
+      }
+      const deadline = Date.now() + 60000;
+      let final = data;
+      while (
+        Date.now() < deadline
+        && final.status !== 'done'
+        && final.status !== 'error'
+        && final.status !== 'expired'
+      ) {
+        await new Promise(r => setTimeout(r, 1500));
+        const pollRes = await apiFetch(`/api/tabauno/requests/${data.id}/`);
+        final = await pollRes.json();
+        if (final.agent_online !== undefined) setTabaunoAgentOnline(!!final.agent_online);
+      }
+      if (final.status === 'done') {
+        setTabaunoRestartMsg('Riavvio confermato sul PC negozio.');
+      } else if (final.status === 'error') {
+        throw new Error(final.error || 'Riavvio fallito sul PC negozio.');
+      } else if (final.status === 'expired') {
+        throw new Error('Richiesta scaduta: l’agente non ha risposto in tempo.');
+      } else if (!wasOnline && (final.status === 'pending' || final.status === 'processing')) {
+        setTabaunoRestartMsg('Riavvio in coda: riparte quando l’agente torna online.');
+      } else {
+        throw new Error('Timeout: l’agente non ha confermato il riavvio entro 60 secondi.');
+      }
+    } catch (err) {
+      setError(err.message || 'Errore di rete.');
+      setTabaunoRestartMsg(null);
+    } finally {
+      setRestartingTabaunoAgent(false);
+    }
   };
 
   const handleSaveApiKeys = () => {
@@ -765,13 +835,57 @@ export default function Impostazioni({ section = 'generali' }) {
         <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem' }}>PC negozio TabaUno</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>
           Genera il token dell&apos;agente Windows. Viene mostrato una sola volta: copialo in config.json come agent_token.
+          Il riavvio riparte il servizio sul PC legato all&apos;azienda attiva.
         </p>
-        <button type="button" onClick={regenerateTabaunoToken} disabled={savingTabaunoToken}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--accent)', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}>
-          {savingTabaunoToken ? 'Generazione…' : 'Genera token agente'}
-        </button>
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          marginBottom: '1rem',
+          fontSize: '0.85rem',
+          color: tabaunoAgentOnline ? 'var(--success, #22c55e)' : 'var(--text-muted)',
+        }}>
+          <Wifi size={16} aria-hidden="true" />
+          {tabaunoAgentOnline === null
+            ? 'PC negozio …'
+            : tabaunoAgentOnline
+              ? 'PC negozio online'
+              : 'PC negozio offline'}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+          <button type="button" onClick={regenerateTabaunoToken} disabled={savingTabaunoToken}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--accent)', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}>
+            {savingTabaunoToken ? 'Generazione…' : 'Genera token agente'}
+          </button>
+          <button
+            type="button"
+            onClick={restartTabaunoAgent}
+            disabled={restartingTabaunoAgent}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.6rem 1.1rem',
+              background: 'var(--bg-elevated)',
+              color: 'var(--text-main)',
+              border: '1px solid var(--border)',
+              borderRadius: '6px',
+              cursor: restartingTabaunoAgent ? 'wait' : 'pointer',
+              fontWeight: 600,
+              opacity: restartingTabaunoAgent ? 0.7 : 1,
+            }}
+          >
+            {restartingTabaunoAgent ? <Loader2 size={16} className="spin" /> : <RotateCcw size={16} />}
+            {restartingTabaunoAgent ? 'Riavvio…' : 'Riavvia servizio TabaUnoAgent'}
+          </button>
+        </div>
         {tabaunoToken && (
           <p style={{ marginTop: '0.8rem', fontFamily: 'ui-monospace, monospace', fontSize: '0.85rem', wordBreak: 'break-all' }}>{tabaunoToken}</p>
+        )}
+        {tabaunoRestartMsg && (
+          <p style={{ marginTop: '0.8rem', color: 'var(--success, #22c55e)', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <CheckCircle size={16} /> {tabaunoRestartMsg}
+          </p>
         )}
       </div>
       )}
