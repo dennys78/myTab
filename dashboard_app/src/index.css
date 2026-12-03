@@ -3885,6 +3885,9 @@ tbody tr:hover {
 .gia-trend { display: block; font-size: 0.72rem; margin-top: 0.1rem; }
 .gia-trend.up { color: #15803d; }
 .gia-trend.down { color: #b91c1c; }
+.gia-trend.gia-pct-low { color: #dc2626; font-weight: 700; }
+.gia-trend.gia-pct-mid { color: #16a34a; font-weight: 700; }
+.gia-trend.gia-pct-high { color: #ca8a04; font-weight: 700; }
 
 @media (max-width: 900px) {
   .gia-page .gia-controls { flex-wrap: wrap; }

@@ -11,9 +11,18 @@ const FILTRI = [
 ];
 const SOGLIE_MINIME = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const SOGLIA_DEFAULT = 5;
+const FILTRI_PCT = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 
 function sottoSoglia(riga, soglia) {
   return Number(riga.alla_data) <= soglia;
+}
+
+function classeRimanentePct(pct) {
+  if (pct == null || !Number.isFinite(Number(pct))) return '';
+  const n = Number(pct);
+  if (n < 15) return 'gia-pct-low';
+  if (n >= 50) return 'gia-pct-high';
+  return 'gia-pct-mid';
 }
 
 const GIORNI_IT = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
@@ -73,6 +82,7 @@ export default function StatisticheGiacenze() {
   const [dataProiezione, setDataProiezione] = useState(() => sabatoSettimanaCorrente());
   const [filtroStato, setFiltroStato] = useState('tutti');
   const [sogliaMinima, setSogliaMinima] = useState(SOGLIA_DEFAULT);
+  const [filtroPct, setFiltroPct] = useState('');
   const [ordinamento, setOrdinamento] = useState({ chiave: 'alla_data', direzione: 'asc' });
   const [messaggio, setMessaggio] = useState('');
   const pollRef = useRef(null);
@@ -191,28 +201,41 @@ export default function StatisticheGiacenze() {
     fermo: 'Fermo',
   };
 
+  const dopoFiltroPct = useMemo(() => {
+    const tutte = analisi?.righe || [];
+    if (filtroPct === '' || filtroPct == null) return tutte;
+    const maxPct = Number(filtroPct);
+    return tutte.filter(r => r.rimanente_pct != null && Number(r.rimanente_pct) <= maxPct);
+  }, [analisi, filtroPct]);
+
   const rilevanti = useMemo(
-    () => (analisi?.righe || []).filter(r => sottoSoglia(r, sogliaMinima)),
-    [analisi, sogliaMinima],
+    () => dopoFiltroPct.filter(r => sottoSoglia(r, sogliaMinima)),
+    [dopoFiltroPct, sogliaMinima],
   );
 
   const conteggi = useMemo(() => {
-    const out = { tutti: rilevanti.length, immancabile: 0, esaurito: 0, prima_consegna: 0, rischio: 0 };
+    // «Tutti» = tutto il magazzino (dopo eventuale filtro %); gli altri usano la soglia pezzi.
+    const out = { tutti: dopoFiltroPct.length, immancabile: 0, esaurito: 0, prima_consegna: 0, rischio: 0 };
     for (const riga of rilevanti) {
       if (out[riga.stato] != null) out[riga.stato] += 1;
       if (riga.immancabile) out.immancabile += 1;
     }
     return out;
-  }, [rilevanti]);
+  }, [dopoFiltroPct, rilevanti]);
 
   const righe = useMemo(() => {
-    let lista = [...rilevanti];
-    if (filtroStato === 'immancabile') lista = lista.filter(r => r.immancabile);
-    else if (filtroStato !== 'tutti') lista = lista.filter(r => r.stato === filtroStato);
+    let lista;
+    if (filtroStato === 'tutti') {
+      lista = [...dopoFiltroPct];
+    } else {
+      lista = [...rilevanti];
+      if (filtroStato === 'immancabile') lista = lista.filter(r => r.immancabile);
+      else lista = lista.filter(r => r.stato === filtroStato);
+    }
     const { chiave, direzione } = ordinamento;
     lista.sort((a, b) => confronta(a, b, chiave, direzione));
     return lista;
-  }, [rilevanti, filtroStato, ordinamento]);
+  }, [dopoFiltroPct, rilevanti, filtroStato, ordinamento]);
 
   const ordina = (chiave) => {
     setOrdinamento(prev => (
@@ -287,6 +310,19 @@ export default function StatisticheGiacenze() {
                 ))}
               </select>
             </div>
+            <div className="tab-control">
+              <span className="tab-label">Resta ≤</span>
+              <select
+                value={filtroPct}
+                onChange={e => setFiltroPct(e.target.value === '' ? '' : Number(e.target.value))}
+                aria-label="Filtra per percentuale rimanente"
+              >
+                <option value="">Tutti</option>
+                {FILTRI_PCT.map(n => (
+                  <option key={n} value={n}>{n}%</option>
+                ))}
+              </select>
+            </div>
           </>
         )}
         {!analisi && (
@@ -357,7 +393,7 @@ export default function StatisticheGiacenze() {
                   {intestazione('descrizione', 'Articolo', '', 'gia-col-articolo')}
                   {intestazione('giacenza', 'Giac.', 'oggi')}
                   {intestazione('media', 'Media', 'pz/gg · S1…S4')}
-                  {intestazione('venduto_4_settimane', 'Venduto', '% che resta')}
+                  {intestazione('rimanente_pct', 'Venduto', '% che resta')}
                   {intestazione('data_fine', 'Fine', 'stimata')}
                   {intestazione('alla_data', 'Stimati', formattaChiusura(analisi.data_proiezione))}
                   {intestazione('stato', 'Stato', '', 'gia-col-stato')}
@@ -379,7 +415,9 @@ export default function StatisticheGiacenze() {
                     <td className="gia-col-num">
                       {formattaNumero(riga.venduto_4_settimane, 0)}
                       {riga.rimanente_pct != null && (
-                        <span className="gia-trend">resta {riga.rimanente_pct}%</span>
+                        <span className={`gia-trend ${classeRimanentePct(riga.rimanente_pct)}`}>
+                          {riga.rimanente_pct}%
+                        </span>
                       )}
                     </td>
                     <td className="gia-col-num" title={riga.data_fine ? formattaChiusura(riga.data_fine) : undefined}>
@@ -397,8 +435,11 @@ export default function StatisticheGiacenze() {
                 {!righe.length && (
                   <tr>
                     <td colSpan={7} className="tab-empty-cell">
-                      Nessun articolo con giacenza stimata ≤ {sogliaMinima} pz
-                      {filtroStato !== 'tutti' ? ' per questo filtro' : ''}.
+                      {filtroStato === 'tutti'
+                        ? (filtroPct !== ''
+                          ? `Nessun articolo con rimanente ≤ ${filtroPct}%.`
+                          : 'Nessun articolo in magazzino.')
+                        : `Nessun articolo con giacenza stimata ≤ ${sogliaMinima} pz per questo filtro.`}
                     </td>
                   </tr>
                 )}
