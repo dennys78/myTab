@@ -343,10 +343,10 @@ export default function StatisticheGiacenze() {
               <thead>
                 <tr>
                   {intestazione('descrizione', 'Articolo', '', 'gia-col-articolo')}
-                  {intestazione('giacenza', 'Giacenza', 'oggi')}
-                  {intestazione('media', 'Media', 'pz/giorno')}
-                  {intestazione('venduto_4_settimane', 'Venduto', '4 settimane')}
-                  {intestazione('data_fine', 'Fine stimata per il')}
+                  {intestazione('giacenza', 'Giac.', 'oggi')}
+                  {intestazione('media', 'Media', 'pz/gg · S1…S4')}
+                  {intestazione('venduto_4_settimane', 'Venduto', '% su giacenza')}
+                  {intestazione('data_fine', 'Fine', 'stimata')}
                   {intestazione('alla_data', 'Stimati', formattaChiusura(analisi.data_proiezione))}
                   {intestazione('stato', 'Stato', '', 'gia-col-stato')}
                 </tr>
@@ -358,13 +358,16 @@ export default function StatisticheGiacenze() {
                       <span className="gia-nome">{riga.descrizione || '—'}</span>
                     </td>
                     <td className="gia-col-num">{formattaNumero(riga.giacenza, 0)}</td>
-                    <td className="gia-col-num">{formattaNumero(riga.media, 1)}</td>
+                    <td className="gia-col-num">
+                      {formattaNumero(riga.media, 1)}
+                      {(riga.settimane || []).length > 0 && (
+                        <span className="gia-trend">{(riga.settimane || []).join(' · ')}</span>
+                      )}
+                    </td>
                     <td className="gia-col-num">
                       {formattaNumero(riga.venduto_4_settimane, 0)}
-                      {riga.trend_pct != null && (
-                        <span className={`gia-trend ${riga.trend_pct >= 0 ? 'up' : 'down'}`}>
-                          {riga.trend_pct > 0 ? '+' : ''}{riga.trend_pct}%
-                        </span>
+                      {riga.venduto_pct != null && (
+                        <span className="gia-trend">{riga.venduto_pct}%</span>
                       )}
                     </td>
                     <td className="gia-col-num">{riga.data_fine ? formattaChiusura(riga.data_fine) : '—'}</td>

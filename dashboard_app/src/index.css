@@ -3798,8 +3798,8 @@ tbody tr:hover {
 }
 
 .gia-col-articolo {
-  width: 32%;
-  min-width: 10rem;
+  width: 28%;
+  min-width: 9rem;
   text-align: left;
 }
 
@@ -3811,19 +3811,31 @@ tbody tr:hover {
 }
 
 .gia-col-num {
-  width: 11%;
+  width: 9.5%;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  padding-left: 0.25rem;
+  padding-right: 0.4rem;
 }
 
-.gia-table th.gia-col-num:nth-child(5) {
-  width: 14%;
+.gia-table th.gia-col-num,
+.gia-table td.gia-col-num {
+  padding-left: 0.25rem;
+  padding-right: 0.4rem;
+}
+
+.gia-table th.gia-col-num:nth-child(5),
+.gia-table td.gia-col-num:nth-child(5) {
+  width: 10%;
 }
 
 .gia-col-stato {
-  width: 13%;
+  width: 18%;
+  min-width: 7.5rem;
   text-align: center;
+  padding-left: 0.35rem;
+  padding-right: 0.45rem;
 }
 
 .gia-table th.gia-col-articolo .gia-sort {
@@ -3845,11 +3857,14 @@ tbody tr:hover {
 
 .gia-badge {
   display: inline-block;
+  max-width: 100%;
   border-radius: 999px;
-  padding: 0.2rem 0.6rem;
+  padding: 0.25rem 0.55rem;
   font-size: 0.72rem;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .gia-badge.gia-esaurito { background: var(--gia-esaurito-bg); color: var(--gia-esaurito); }

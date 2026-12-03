@@ -15,6 +15,7 @@ from reconciliation.giacenze_stats import (
     is_immancabile,
     stato_giacenza,
     vendite_settimanali,
+    venduto_su_giacenza_pct,
 )
 from reconciliation.models import Company, TabaUnoRequest
 
@@ -26,6 +27,25 @@ class FormulaGiacenzeTests(TestCase):
             (ultimo - timedelta(days=i)).isoformat(): 1 for i in range(28)
         }
         self.assertEqual(vendite_settimanali(vendite, ultimo), [Decimal(7)] * 4)
+
+    def test_vendite_settimanali_s1_piu_recente(self):
+        ultimo = date(2026, 11, 16)
+        vendite = {
+            ultimo.isoformat(): 10,
+            (ultimo - timedelta(days=7)).isoformat(): 20,
+            (ultimo - timedelta(days=14)).isoformat(): 30,
+            (ultimo - timedelta(days=21)).isoformat(): 40,
+        }
+        self.assertEqual(
+            vendite_settimanali(vendite, ultimo),
+            [Decimal(10), Decimal(20), Decimal(30), Decimal(40)],
+        )
+
+    def test_venduto_su_giacenza_pct(self):
+        self.assertEqual(venduto_su_giacenza_pct(40, 20), 200)
+        self.assertEqual(venduto_su_giacenza_pct(10, 40), 25)
+        self.assertEqual(venduto_su_giacenza_pct(5, 0), 100)
+        self.assertIsNone(venduto_su_giacenza_pct(0, 0))
 
     def test_stati(self):
         self.assertEqual(stato_giacenza(0, 5, 6), ESAURITO)

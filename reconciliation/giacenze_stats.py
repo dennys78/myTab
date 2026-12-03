@@ -48,23 +48,25 @@ def is_immancabile(stato, media) -> bool:
 
 
 def vendite_settimanali(vendite, ultimo) -> list[Decimal]:
-    """Totali delle 4 settimane che terminano all'ultimo giorno chiuso, dalla più vecchia alla più recente."""
+    """Totali pezzi per le 4 settimane: S1 (più recente, finisce in U), poi S2, S3, S4."""
     ultimo = _day(ultimo)
     totali = [ZERO] * SETTIMANE
     for key, value in (vendite or {}).items():
         giorni_fa = (ultimo - _day(key)).days
         if 0 <= giorni_fa < SETTIMANE * 7:
-            totali[SETTIMANE - 1 - giorni_fa // 7] += _decimal(value)
+            totali[giorni_fa // 7] += _decimal(value)
     return totali
 
 
-def trend_pct(settimane) -> int | None:
-    """Ultima settimana rispetto alla media delle tre precedenti."""
-    precedenti = settimane[:-1]
-    base = sum(precedenti, ZERO) / Decimal(len(precedenti))
-    if base <= 0:
-        return None
-    return int(((settimane[-1] - base) / base * 100).to_integral_value())
+def venduto_su_giacenza_pct(venduto, giacenza) -> int | None:
+    """% di prodotto venduto rispetto alla giacenza rimasta (può superare 100)."""
+    venduto = _decimal(venduto)
+    giacenza = _decimal(giacenza)
+    if giacenza > 0:
+        return int((venduto / giacenza * Decimal(100)).to_integral_value())
+    if venduto > 0:
+        return 100
+    return None
 
 
 def stato_giacenza(giacenza, media, giorni_alla, margine=MARGINE_GIORNI) -> str:
@@ -123,6 +125,7 @@ def calcola_giacenze(dati_agente, oggi, consegna=None, data_proiezione=None, *, 
         )
         giacenza = _decimal(articolo.get('giacenza'))
         settimane = vendite_settimanali(vendite, ultimo)
+        venduto_tot = sum(settimane, ZERO)
         if media > 0:
             giorni_fine = int((max(ZERO, giacenza) / media).to_integral_value(rounding=ROUND_FLOOR))
             data_fine = inizio + timedelta(days=giorni_fine)
@@ -142,9 +145,9 @@ def calcola_giacenze(dati_agente, oggi, consegna=None, data_proiezione=None, *, 
             'giacenza': numero_json(giacenza, 1),
             'media': float(media),
             'giorni_esauriti': esclusi,
-            'venduto_4_settimane': numero_json(sum(settimane, ZERO), 1),
+            'venduto_4_settimane': numero_json(venduto_tot, 1),
             'settimane': [numero_json(valore, 1) for valore in settimane],
-            'trend_pct': trend_pct(settimane),
+            'venduto_pct': venduto_su_giacenza_pct(venduto_tot, giacenza),
             'giorni_fine': giorni_fine,
             'data_fine': _iso(data_fine) if data_fine else None,
             'alla_consegna': numero_json(alla_consegna, 1),
