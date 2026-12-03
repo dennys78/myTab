@@ -390,7 +390,7 @@ export default function StatisticheGiacenze() {
                   type="button"
                   className={`gia-filtro-btn gia-pct-soglia ${filtroPct === n ? 'active' : ''}`}
                   onClick={() => scegliFiltroPct(n)}
-                  title={`Solo prodotti con rimanente da 0% a ${n}%`}
+                  title={`Solo prodotti con giacenza ≤ ${n}% della media venduta su 4 settimane`}
                 >
                   <span className="gia-filtro-dot" aria-hidden="true" />
                   <span className="gia-filtro-label">≤{n}%</span>
@@ -433,7 +433,7 @@ export default function StatisticheGiacenze() {
                   {intestazione('descrizione', 'Articolo', '', 'gia-col-articolo')}
                   {intestazione('giacenza', 'Giac.', 'oggi')}
                   {intestazione('media', 'Media', 'pz/gg · S1…S4')}
-                  {intestazione('rimanente_pct', 'Venduto', '% che resta')}
+                  {intestazione('rimanente_pct', 'Venduto', '% vs media 4sett')}
                   {intestazione('data_fine', 'Fine', 'stimata')}
                   {intestazione('alla_data', 'Stimati', formattaChiusura(analisi.data_proiezione))}
                   {intestazione('stato', 'Stato', '', 'gia-col-stato')}

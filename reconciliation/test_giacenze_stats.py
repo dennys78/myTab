@@ -42,13 +42,13 @@ class FormulaGiacenzeTests(TestCase):
         )
 
     def test_rimanente_pct(self):
-        # 40 venduti + 20 in stock → resta il 33%
-        self.assertEqual(rimanente_pct(40, 20), 33)
-        # 10 venduti + 40 in stock → resta il 80%
-        self.assertEqual(rimanente_pct(10, 40), 80)
-        # esaurito: resta 0%
-        self.assertEqual(rimanente_pct(5, 0), 0)
-        self.assertIsNone(rimanente_pct(0, 0))
+        # media 5 pz/gg, giacenza 35 → 35/(5×28) = 25%
+        self.assertEqual(rimanente_pct(35, 5), 25)
+        # media 10, giacenza 14 → 14/(10×28) = 5%
+        self.assertEqual(rimanente_pct(14, 10), 5)
+        # senza media non ha senso
+        self.assertIsNone(rimanente_pct(20, 0))
+        self.assertEqual(rimanente_pct(0, 5), 0)
 
     def test_stati(self):
         self.assertEqual(stato_giacenza(0, 5, 6), ESAURITO)

@@ -58,14 +58,19 @@ def vendite_settimanali(vendite, ultimo) -> list[Decimal]:
     return totali
 
 
-def rimanente_pct(venduto, giacenza) -> int | None:
-    """% di prodotto ancora in stock sul totale (venduto + giacenza) delle 4 settimane."""
-    venduto = max(ZERO, _decimal(venduto))
+def rimanente_pct(giacenza, media) -> int | None:
+    """% di giacenza rispetto alla media venduta su 4 settimane (media giornaliera × 28).
+
+    Es.: media 5 pz/gg e giacenza 35 → 35 / (5×28) = 25%.
+    """
     giacenza = max(ZERO, _decimal(giacenza))
-    totale = venduto + giacenza
-    if totale <= 0:
+    media = _decimal(media)
+    if media <= 0:
         return None
-    return int((giacenza / totale * Decimal(100)).to_integral_value())
+    riferimento = media * Decimal(SETTIMANE * 7)
+    if riferimento <= 0:
+        return None
+    return int((giacenza / riferimento * Decimal(100)).to_integral_value())
 
 
 def stato_giacenza(giacenza, media, giorni_alla, margine=MARGINE_GIORNI) -> str:
@@ -146,7 +151,7 @@ def calcola_giacenze(dati_agente, oggi, consegna=None, data_proiezione=None, *, 
             'giorni_esauriti': esclusi,
             'venduto_4_settimane': numero_json(venduto_tot, 1),
             'settimane': [numero_json(valore, 1) for valore in settimane],
-            'rimanente_pct': rimanente_pct(venduto_tot, giacenza),
+            'rimanente_pct': rimanente_pct(giacenza, media),
             'giorni_fine': giorni_fine,
             'data_fine': _iso(data_fine) if data_fine else None,
             'alla_consegna': numero_json(alla_consegna, 1),
