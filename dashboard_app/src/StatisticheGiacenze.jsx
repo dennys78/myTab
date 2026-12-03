@@ -16,10 +16,22 @@ function sottoSoglia(riga, soglia) {
   return Number(riga.alla_data) <= soglia;
 }
 
+const GIORNI_IT = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+
 function formattaChiusura(iso) {
   if (!iso) return '';
   const [y, m, d] = String(iso).slice(0, 10).split('-');
   return `${d}/${m}/${y}`;
+}
+
+/** Es. 2026-12-05 → «Sab 05». */
+function formattaFineStimata(iso) {
+  if (!iso) return '—';
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return '—';
+  const data = new Date(y, m - 1, d, 12);
+  if (Number.isNaN(data.getTime())) return '—';
+  return `${GIORNI_IT[data.getDay()]} ${String(d).padStart(2, '0')}`;
 }
 
 /** Sabato della settimana in corso (lunedì–domenica). */
@@ -370,7 +382,9 @@ export default function StatisticheGiacenze() {
                         <span className="gia-trend">{riga.venduto_pct}%</span>
                       )}
                     </td>
-                    <td className="gia-col-num">{riga.data_fine ? formattaChiusura(riga.data_fine) : '—'}</td>
+                    <td className="gia-col-num" title={riga.data_fine ? formattaChiusura(riga.data_fine) : undefined}>
+                      {riga.data_fine ? formattaFineStimata(riga.data_fine) : '—'}
+                    </td>
                     <td className={`gia-col-num ${Number(riga.alla_data) < 0 ? 'gia-neg' : ''}`}>
                       {formattaNumero(riga.alla_data, 0)}
                       {riga.mancanti_alla_data > 0 && (
