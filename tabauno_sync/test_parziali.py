@@ -67,3 +67,24 @@ class ExtractParzialiTests(unittest.TestCase):
         self.assertEqual(payload['settori'], [])
         self.assertEqual(payload['righe_totali'], 0)
         self.assertEqual(payload['data'], '')
+
+    def test_ultima_ora_e_dell_ultimo_movimento_non_max_orario(self):
+        """MAX(Ora) globale darebbe 20:28 di ieri; serve l'ora dell'ultimo movimento."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        tabauno = Path(directory.name) / 'TabaUno.db'
+        _db(tabauno, """
+            CREATE TABLE cassagiorno (
+                CodiceSettore TEXT, Importo REAL, Data TEXT, Ora TEXT
+            );
+        """, [
+            ('INSERT INTO cassagiorno VALUES (?, ?, ?, ?)', [
+                ('01', 10.0, '2026-12-02', '20:28:00'),
+                ('01', 20.0, '2026-12-03', '11:05:00'),
+                ('01', 5.0, '2026-12-03', '09:15:00'),
+            ]),
+        ])
+        payload = extract_parziali_cassa(tabauno)
+        self.assertEqual(payload['data'], '2026-12-03')
+        self.assertEqual(payload['ultima_ora'], '11:05')
+        self.assertNotEqual(payload['ultima_ora'], '20:28')

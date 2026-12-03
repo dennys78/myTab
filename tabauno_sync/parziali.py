@@ -75,13 +75,16 @@ def extract_parziali_cassa(tabauno_db) -> dict:
             ORDER BY CodiceSettore
             '''
         ))
-        meta = conn.execute(
-            f'SELECT MIN(Data), MAX(Data), MAX(Ora), COUNT(*) FROM "{cassa}"'
+        # Non usare MAX(Ora) globale: resterebbe bloccato all'orario più alto di
+        # qualsiasi giorno (es. 20:28 di ieri) mentre gli importi avanzano.
+        meta = conn.execute(f'SELECT MIN(Data), COUNT(*) FROM "{cassa}"').fetchone()
+        ultimo = conn.execute(
+            f'SELECT Data, Ora FROM "{cassa}" ORDER BY Data DESC, Ora DESC LIMIT 1'
         ).fetchone()
         data_min = _text(meta[0])[:10] if meta and meta[0] is not None else ''
-        data_max = _text(meta[1])[:10] if meta and meta[1] is not None else ''
-        ultima_ora = _ora(meta[2]) if meta else ''
-        righe_totali = int(meta[3] or 0) if meta else 0
+        data_max = _text(ultimo[0])[:10] if ultimo and ultimo[0] is not None else ''
+        ultima_ora = _ora(ultimo[1]) if ultimo else ''
+        righe_totali = int(meta[1] or 0) if meta else 0
         data = data_max or data_min or ''
 
         settori = []
