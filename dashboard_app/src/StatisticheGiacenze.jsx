@@ -82,7 +82,7 @@ export default function StatisticheGiacenze() {
   const [dataProiezione, setDataProiezione] = useState(() => sabatoSettimanaCorrente());
   const [filtroStato, setFiltroStato] = useState('tutti');
   const [sogliaMinima, setSogliaMinima] = useState(SOGLIA_DEFAULT);
-  const [filtroPct, setFiltroPct] = useState('');
+  const [filtroPct, setFiltroPct] = useState(null);
   const [ordinamento, setOrdinamento] = useState({ chiave: 'alla_data', direzione: 'asc' });
   const [messaggio, setMessaggio] = useState('');
   const pollRef = useRef(null);
@@ -203,15 +203,33 @@ export default function StatisticheGiacenze() {
 
   const dopoFiltroPct = useMemo(() => {
     const tutte = analisi?.righe || [];
-    if (filtroPct === '' || filtroPct == null) return tutte;
+    if (filtroPct == null) return tutte;
     const maxPct = Number(filtroPct);
-    return tutte.filter(r => r.rimanente_pct != null && Number(r.rimanente_pct) <= maxPct);
+    // Solo prodotti con % rimanente tra 0 e la soglia scelta (inclusa).
+    return tutte.filter(r => {
+      if (r.rimanente_pct == null || r.rimanente_pct === '') return false;
+      const pct = Number(r.rimanente_pct);
+      return Number.isFinite(pct) && pct >= 0 && pct <= maxPct;
+    });
   }, [analisi, filtroPct]);
 
   const rilevanti = useMemo(
     () => dopoFiltroPct.filter(r => sottoSoglia(r, sogliaMinima)),
     [dopoFiltroPct, sogliaMinima],
   );
+
+  const conteggiPct = useMemo(() => {
+    const tutte = analisi?.righe || [];
+    const out = { tutti: tutte.length };
+    for (const max of FILTRI_PCT) {
+      out[max] = tutte.filter(r => {
+        if (r.rimanente_pct == null || r.rimanente_pct === '') return false;
+        const pct = Number(r.rimanente_pct);
+        return Number.isFinite(pct) && pct >= 0 && pct <= max;
+      }).length;
+    }
+    return out;
+  }, [analisi]);
 
   const conteggi = useMemo(() => {
     // «Tutti» = tutto il magazzino (dopo eventuale filtro %); gli altri usano la soglia pezzi.
@@ -222,6 +240,14 @@ export default function StatisticheGiacenze() {
     }
     return out;
   }, [dopoFiltroPct, rilevanti]);
+
+  const scegliFiltroPct = (value) => {
+    setFiltroPct(value);
+    setFiltroStato('tutti');
+    if (value != null) {
+      setOrdinamento({ chiave: 'rimanente_pct', direzione: 'asc' });
+    }
+  };
 
   const righe = useMemo(() => {
     let lista;
@@ -310,19 +336,6 @@ export default function StatisticheGiacenze() {
                 ))}
               </select>
             </div>
-            <div className="tab-control">
-              <span className="tab-label">Resta ≤</span>
-              <select
-                value={filtroPct}
-                onChange={e => setFiltroPct(e.target.value === '' ? '' : Number(e.target.value))}
-                aria-label="Filtra per percentuale rimanente"
-              >
-                <option value="">Tutti</option>
-                {FILTRI_PCT.map(n => (
-                  <option key={n} value={n}>{n}%</option>
-                ))}
-              </select>
-            </div>
           </>
         )}
         {!analisi && (
@@ -355,6 +368,33 @@ export default function StatisticheGiacenze() {
                   <span className="gia-filtro-dot" aria-hidden="true" />
                   <span className="gia-filtro-label">{filtro.label}</span>
                   <span className="gia-filtro-count">{conteggi[filtro.id] || 0}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="tab-control gia-control-filtri">
+            <div className="gia-filtri" role="group" aria-label="Filtra per percentuale rimanente">
+              <button
+                type="button"
+                className={`gia-filtro-btn gia-pct-tutti ${filtroPct == null ? 'active' : ''}`}
+                onClick={() => scegliFiltroPct(null)}
+                title="Tutte le percentuali"
+              >
+                <span className="gia-filtro-dot" aria-hidden="true" />
+                <span className="gia-filtro-label">% tutte</span>
+                <span className="gia-filtro-count">{conteggiPct.tutti || 0}</span>
+              </button>
+              {FILTRI_PCT.map(n => (
+                <button
+                  key={n}
+                  type="button"
+                  className={`gia-filtro-btn gia-pct-soglia ${filtroPct === n ? 'active' : ''}`}
+                  onClick={() => scegliFiltroPct(n)}
+                  title={`Solo prodotti con rimanente da 0% a ${n}%`}
+                >
+                  <span className="gia-filtro-dot" aria-hidden="true" />
+                  <span className="gia-filtro-label">≤{n}%</span>
+                  <span className="gia-filtro-count">{conteggiPct[n] || 0}</span>
                 </button>
               ))}
             </div>
@@ -436,8 +476,8 @@ export default function StatisticheGiacenze() {
                   <tr>
                     <td colSpan={7} className="tab-empty-cell">
                       {filtroStato === 'tutti'
-                        ? (filtroPct !== ''
-                          ? `Nessun articolo con rimanente ≤ ${filtroPct}%.`
+                        ? (filtroPct != null
+                          ? `Nessun articolo con rimanente da 0% a ${filtroPct}%.`
                           : 'Nessun articolo in magazzino.')
                         : `Nessun articolo con giacenza stimata ≤ ${sogliaMinima} pz per questo filtro.`}
                     </td>
