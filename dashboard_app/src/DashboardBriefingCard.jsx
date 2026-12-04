@@ -9,6 +9,19 @@ const ANDAMENTO_CLASS = {
   stabile: 'dash-briefing--flat',
 };
 
+function formatEuro(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '—';
+  return v.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+}
+
+function formatDelta(pct) {
+  if (pct == null || !Number.isFinite(Number(pct))) return 'n/d';
+  const n = Number(pct);
+  const sign = n > 0 ? '+' : '';
+  return `${sign}${n.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`;
+}
+
 export default function DashboardBriefingCard() {
   const [period, setPeriod] = useState('month');
   const [loading, setLoading] = useState(false);
@@ -41,8 +54,8 @@ export default function DashboardBriefingCard() {
     <section className="dash-briefing" aria-labelledby="dash-briefing-title">
       <div className="dash-briefing__toolbar">
         <div className="dash-briefing__intro">
-          <h2 id="dash-briefing-title" className="dash-briefing__title">Andamento</h2>
-          <p className="dash-briefing__hint">KPI dalle chiusure + sintesi breve (IA se configurata).</p>
+          <h2 id="dash-briefing-title" className="dash-briefing__title">Andamento per categoria</h2>
+          <p className="dash-briefing__hint">Reparti rilevanti + analisi breve con suggerimenti.</p>
         </div>
         <div className="dash-briefing__actions">
           <label className="dash-briefing__period">
@@ -75,16 +88,41 @@ export default function DashboardBriefingCard() {
       {briefing && (
         <div className={`dash-briefing__card ${ANDAMENTO_CLASS[briefing.andamento] || ''}`}>
           <p className="dash-briefing__headline">{briefing.headline}</p>
-          {briefing.sintesi && (
-            <p className="dash-briefing__sintesi">{briefing.sintesi}</p>
+
+          {(briefing.categorie || []).length > 0 && (
+            <div className="dash-briefing__cats" role="table" aria-label="Categorie">
+              <div className="dash-briefing__cats-head" role="row">
+                <span role="columnheader">Categoria</span>
+                <span role="columnheader">Incasso</span>
+                <span role="columnheader">Mix</span>
+                <span role="columnheader">vs prec.</span>
+              </div>
+              {briefing.categorie.map((cat) => (
+                <div
+                  key={cat.label}
+                  className={`dash-briefing__cats-row dash-briefing__cats-row--${cat.stato || 'stabile'}`}
+                  role="row"
+                >
+                  <span role="cell" className="dash-briefing__cat-name">{cat.label}</span>
+                  <span role="cell">{formatEuro(cat.importo)}</span>
+                  <span role="cell">{String(cat.share_pct).replace('.', ',')}%</span>
+                  <span role="cell">{formatDelta(cat.delta_pct)}</span>
+                </div>
+              ))}
+            </div>
           )}
-          <ul className="dash-briefing__bullets">
-            {(briefing.bullets || []).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          {briefing.ai_used ? null : (
-            <p className="dash-briefing__meta">Fatti calcolati dalle chiusure (senza sintesi IA).</p>
+
+          {briefing.analisi && (
+            <div className="dash-briefing__analisi">
+              <h3 className="dash-briefing__analisi-title">Analisi e suggerimenti</h3>
+              <p className="dash-briefing__sintesi">{briefing.analisi}</p>
+            </div>
+          )}
+
+          {briefing.ai_used ? (
+            <p className="dash-briefing__meta">Testo rivisto con IA sulle categorie calcolate.</p>
+          ) : (
+            <p className="dash-briefing__meta">Analisi deterministica dalle chiusure (IA non usata).</p>
           )}
         </div>
       )}

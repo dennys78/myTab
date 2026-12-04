@@ -121,4 +121,6 @@ def api_dashboard_briefing(request):
     sintesi = _sintesi_ia(briefing['kpi'], request.user, company) if use_ai else None
     briefing['sintesi'] = sintesi
     briefing['ai_used'] = bool(sintesi)
+    if sintesi:
+        briefing['analisi'] = sintesi
     return JsonResponse({'status': 'success', 'briefing': briefing})
