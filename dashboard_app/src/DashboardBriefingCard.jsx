@@ -54,8 +54,10 @@ export default function DashboardBriefingCard() {
     <section className="dash-briefing" aria-labelledby="dash-briefing-title">
       <div className="dash-briefing__toolbar">
         <div className="dash-briefing__intro">
-          <h2 id="dash-briefing-title" className="dash-briefing__title">Andamento per categoria</h2>
-          <p className="dash-briefing__hint">Reparti rilevanti + analisi breve con suggerimenti.</p>
+          <h2 id="dash-briefing-title" className="dash-briefing__title">Cosa spingere</h2>
+          <p className="dash-briefing__hint">
+            Mese in corso per categoria, ritmo e priorità operative (con IA se disponibile).
+          </p>
         </div>
         <div className="dash-briefing__actions">
           <label className="dash-briefing__period">
@@ -89,6 +91,28 @@ export default function DashboardBriefingCard() {
         <div className={`dash-briefing__card ${ANDAMENTO_CLASS[briefing.andamento] || ''}`}>
           <p className="dash-briefing__headline">{briefing.headline}</p>
 
+          {briefing.mese && (
+            <p className="dash-briefing__mese">
+              Proiezione fine mese ≈ {formatEuro(briefing.mese.proiezione_fine_mese)}
+              {' · '}media {formatEuro(briefing.mese.media_giorno)}/giorno
+              {' · '}restano {briefing.mese.giorni_rimanenti} giorni
+            </p>
+          )}
+
+          {(briefing.priorita || []).length > 0 && (
+            <div className="dash-briefing__priorita">
+              <h3 className="dash-briefing__analisi-title">Priorità da spingere</h3>
+              <ol className="dash-briefing__priorita-list">
+                {briefing.priorita.map((p) => (
+                  <li key={p.label}>
+                    <strong>{p.label}</strong>
+                    <span> — {p.motivo}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
           {(briefing.categorie || []).length > 0 && (
             <div className="dash-briefing__cats" role="table" aria-label="Categorie">
               <div className="dash-briefing__cats-head" role="row">
@@ -96,6 +120,7 @@ export default function DashboardBriefingCard() {
                 <span role="columnheader">Incasso</span>
                 <span role="columnheader">Mix</span>
                 <span role="columnheader">vs prec.</span>
+                <span role="columnheader">7gg</span>
               </div>
               {briefing.categorie.map((cat) => (
                 <div
@@ -107,6 +132,7 @@ export default function DashboardBriefingCard() {
                   <span role="cell">{formatEuro(cat.importo)}</span>
                   <span role="cell">{String(cat.share_pct).replace('.', ',')}%</span>
                   <span role="cell">{formatDelta(cat.delta_pct)}</span>
+                  <span role="cell">{formatDelta(cat.momentum_pct)}</span>
                 </div>
               ))}
             </div>
@@ -120,9 +146,12 @@ export default function DashboardBriefingCard() {
           )}
 
           {briefing.ai_used ? (
-            <p className="dash-briefing__meta">Testo rivisto con IA sulle categorie calcolate.</p>
+            <p className="dash-briefing__meta">Testo arricchito con IA.</p>
           ) : (
-            <p className="dash-briefing__meta">Analisi deterministica dalle chiusure (IA non usata).</p>
+            <p className="dash-briefing__meta">
+              Analisi calcolata dalle chiusure
+              {briefing.ai_error ? ` · IA non usata (${briefing.ai_error})` : ''}.
+            </p>
           )}
         </div>
       )}

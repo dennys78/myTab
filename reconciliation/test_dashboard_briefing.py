@@ -32,7 +32,7 @@ class DashboardBriefingUnitTests(TestCase):
         self.assertEqual(curr_start, date(2026, 3, 1))
         self.assertEqual(curr_end, today)
         self.assertEqual(prev_start, date(2026, 2, 1))
-        self.assertEqual(prev_end, date(2026, 2, 28))
+        self.assertEqual(prev_end, date(2026, 2, 15))
 
     def test_build_briefing_crescita_e_reparti(self):
         closures = [
@@ -118,7 +118,7 @@ class DashboardBriefingApiTests(TestCase):
         )
 
     def test_api_senza_ia(self):
-        with patch('reconciliation.dashboard_views._sintesi_ia', return_value=None):
+        with patch('reconciliation.dashboard_views._sintesi_ia', return_value=(None, 'off')):
             response = self.client.post(
                 '/api/dashboard/briefing/',
                 data='{"period":"month","use_ai":false}',
@@ -128,12 +128,15 @@ class DashboardBriefingApiTests(TestCase):
         body = response.json()
         self.assertEqual(body['status'], 'success')
         self.assertIn(body['briefing']['andamento'], ('in_crescita', 'stabile', 'in_calo'))
-        self.assertTrue(body['briefing']['bullets'])
+        self.assertTrue(body['briefing']['categorie'] or body['briefing']['analisi'])
         self.assertIsNone(body['briefing'].get('sintesi'))
         self.assertFalse(body['briefing']['ai_used'])
 
     def test_api_con_sintesi_ia(self):
-        with patch('reconciliation.dashboard_views._sintesi_ia', return_value='Tabacchi in spinta.'):
+        with patch(
+            'reconciliation.dashboard_views._sintesi_ia',
+            return_value=('Spingi TABACCHI in banco.', None),
+        ):
             response = self.client.post(
                 '/api/dashboard/briefing/',
                 data='{"period":"month"}',
@@ -141,5 +144,6 @@ class DashboardBriefingApiTests(TestCase):
             )
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body['briefing']['sintesi'], 'Tabacchi in spinta.')
+        self.assertEqual(body['briefing']['sintesi'], 'Spingi TABACCHI in banco.')
+        self.assertEqual(body['briefing']['analisi'], 'Spingi TABACCHI in banco.')
         self.assertTrue(body['briefing']['ai_used'])
