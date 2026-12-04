@@ -56,7 +56,7 @@ export default function DashboardBriefingCard() {
         <div className="dash-briefing__intro">
           <h2 id="dash-briefing-title" className="dash-briefing__title">Cosa spingere</h2>
           <p className="dash-briefing__hint">
-            Mese in corso per categoria, ritmo e priorità operative (con IA se disponibile).
+            Confronta i giorni trascorsi con gli stessi giorni dei mesi scorsi e stima la chiusura.
           </p>
         </div>
         <div className="dash-briefing__actions">
@@ -92,11 +92,34 @@ export default function DashboardBriefingCard() {
           <p className="dash-briefing__headline">{briefing.headline}</p>
 
           {briefing.mese && (
-            <p className="dash-briefing__mese">
-              Proiezione fine mese ≈ {formatEuro(briefing.mese.proiezione_fine_mese)}
-              {' · '}media {formatEuro(briefing.mese.media_giorno)}/giorno
-              {' · '}restano {briefing.mese.giorni_rimanenti} giorni
-            </p>
+            <div className="dash-briefing__mese">
+              <p>
+                Giorno {briefing.mese.giorni_trascorsi}/{briefing.mese.giorni_mese}
+                {' · '}media {formatEuro(briefing.mese.media_giorno)}/giorno
+                {briefing.mese.media_mesi_precedenti != null && (
+                  <>
+                    {' · '}vs media mesi prec. {formatEuro(briefing.mese.media_mesi_precedenti)}/giorno
+                    {' '}({formatDelta(briefing.mese.delta_vs_mesi_precedenti_pct)})
+                  </>
+                )}
+              </p>
+              {briefing.mese.incompleto && (
+                <p>
+                  Se il ritmo continua: chiusura stimata ≈ {formatEuro(briefing.mese.proiezione_fine_mese)}
+                  {' · '}restano {briefing.mese.giorni_rimanenti} giorni
+                </p>
+              )}
+              {(briefing.mese.confronti || []).length > 0 && (
+                <ul className="dash-briefing__confronti">
+                  {briefing.mese.confronti.map((c) => (
+                    <li key={c.label}>
+                      {c.label}: {formatEuro(c.media_giorno)}/giorno
+                      {' '}({formatDelta(c.delta_pct)})
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
 
           {(briefing.priorita || []).length > 0 && (

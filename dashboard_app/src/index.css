@@ -731,6 +731,21 @@ h2 {
   margin: -0.25rem 0 0.75rem;
   font-size: 0.82rem;
   color: var(--text-muted);
+  display: grid;
+  gap: 0.35rem;
+}
+
+.dash-briefing__mese p {
+  margin: 0;
+}
+
+.dash-briefing__confronti {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.78rem;
+  opacity: 0.92;
 }
 
 .dash-briefing__priorita {

@@ -88,6 +88,65 @@ class DashboardBriefingUnitTests(TestCase):
         self.assertNotIn('ALCOLICI', labels)
         self.assertNotIn('totale €', briefing['headline'].lower())
 
+    def test_mese_incompleto_confronto_e_proiezione(self):
+        """Confronta 1..N con mesi prec. e proietta la chiusura del mese."""
+        closures = [
+            # Gennaio: stessi giorni 1-10, media bassa
+            {
+                'date': '2026-01-05',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 100, 'saldo': 100}],
+            },
+            {
+                'date': '2026-01-08',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 100, 'saldo': 100}],
+            },
+            # Febbraio: stessi giorni, media media
+            {
+                'date': '2026-02-04',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 120, 'saldo': 120}],
+            },
+            {
+                'date': '2026-02-09',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 120, 'saldo': 120}],
+            },
+            # Marzo corrente (oggi = 10): ritmo più alto → crescita + proiezione
+            {
+                'date': '2026-03-03',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 200, 'saldo': 200}],
+            },
+            {
+                'date': '2026-03-07',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 200, 'saldo': 200}],
+            },
+            # Fuori intervallo (dopo il giorno 10 di feb): non deve entrare nel confronto MTD
+            {
+                'date': '2026-02-20',
+                'items': [{'descrizione': 'TABACCHI', 'entrate': 9999, 'saldo': 9999}],
+            },
+        ]
+        today = date(2026, 3, 10)
+        briefing = build_briefing(closures, 'month', today=today)
+        mese = briefing['mese']
+        self.assertIsNotNone(mese)
+        self.assertTrue(mese['incompleto'])
+        self.assertEqual(mese['giorni_trascorsi'], 10)
+        self.assertEqual(mese['giorni_mese'], 31)
+        self.assertEqual(mese['giorni_rimanenti'], 21)
+        # 2 chiusure × 200 = 400; media 200; proiezione 400 + 200*21 = 4600
+        self.assertEqual(mese['totale_parziale'], 400.0)
+        self.assertEqual(mese['media_giorno'], 200.0)
+        self.assertEqual(mese['proiezione_fine_mese'], 4600.0)
+        self.assertEqual(briefing['andamento'], 'in_crescita')
+        self.assertGreaterEqual(len(mese['confronti']), 2)
+        labels = [c['label'] for c in mese['confronti']]
+        self.assertTrue(any('febbraio' in l for l in labels))
+        self.assertTrue(any('gennaio' in l for l in labels))
+        # Il giorno 20 febbraio non deve gonfiare il totale MTD di febbraio
+        feb = next(c for c in mese['confronti'] if 'febbraio' in c['label'])
+        self.assertEqual(feb['totale_parziale'], 240.0)
+        self.assertIn('chiusura stimata', briefing['headline'].lower())
+        self.assertIn('proiezione', briefing['analisi'].lower())
+
 
 class DashboardBriefingApiTests(TestCase):
     def setUp(self):

@@ -18,6 +18,11 @@ STABILE_BAND = Decimal('3')
 MIN_SHARE_PCT = Decimal('3')
 MIN_EURO_MOVIMENTO = Decimal('1000')
 MAX_CATEGORIE = 6
+MESI_CONFRONTO = 3  # mesi precedenti, stesso intervallo giorni
+MESI_IT = (
+    'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
+    'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre',
+)
 
 
 def _dec(value) -> Decimal:
@@ -274,82 +279,138 @@ def _priorita_spingere(rows: list[dict]) -> list[dict]:
     return scored[:3]
 
 
-def _mese_context(curr, today: date) -> dict:
+def _mese_label(day: date) -> str:
+    return f"{MESI_IT[day.month - 1]} {day.year}"
+
+
+def _mtd_slice(today: date, months_ago: int) -> tuple[date, date]:
+    """Stesso intervallo calendario: dal 1 al giorno N del mese (N = oggi.day)."""
+    start = _add_months(today.replace(day=1), -months_ago)
+    if months_ago == 0:
+        return start, today
+    return start, _clamp_day(start.year, start.month, today.day)
+
+
+def _average_dept_baseline(aggs: list[dict]) -> dict:
+    """Media dei totali per reparto sui mesi di confronto (stesso intervallo giorni)."""
+    if not aggs:
+        return {'by_dept': {}, 'labels': {}, 'totale': ZERO, 'giorni': 0, 'media_giorno': ZERO}
+    labels = {}
+    sums: dict[str, Decimal] = {}
+    counts: dict[str, int] = {}
+    media_sum = ZERO
+    tot_sum = ZERO
+    usable = 0
+    for agg in aggs:
+        if agg['giorni'] <= 0:
+            continue
+        usable += 1
+        media_sum += agg['media_giorno']
+        tot_sum += agg['totale']
+        labels.update(agg['labels'])
+        for key, amount in agg['by_dept'].items():
+            sums[key] = sums.get(key, ZERO) + amount
+            counts[key] = counts.get(key, 0) + 1
+    if usable <= 0:
+        return {'by_dept': {}, 'labels': labels, 'totale': ZERO, 'giorni': 0, 'media_giorno': ZERO}
+    by_dept = {
+        key: (sums[key] / Decimal(counts[key]))
+        for key in sums
+    }
+    return {
+        'by_dept': by_dept,
+        'labels': labels,
+        'totale': tot_sum / Decimal(usable),
+        'giorni': usable,
+        'media_giorno': media_sum / Decimal(usable),
+    }
+
+
+def _mese_context(curr, today: date, confronti: list[dict], delta_vs_media_mesi) -> dict:
     days_in_month = calendar.monthrange(today.year, today.month)[1]
     giorni_trascorsi = today.day
     giorni_rimanenti = max(0, days_in_month - giorni_trascorsi)
     media = curr['media_giorno']
+    # Proiezione: totale già fatto + media attuale × giorni restanti del mese.
     proiezione = curr['totale'] + media * Decimal(giorni_rimanenti) if media > 0 else curr['totale']
+    incompleto = giorni_trascorsi < days_in_month
     return {
+        'incompleto': incompleto,
         'giorni_trascorsi': giorni_trascorsi,
         'giorni_mese': days_in_month,
         'giorni_rimanenti': giorni_rimanenti,
+        'totale_parziale': _money(curr['totale']),
         'proiezione_fine_mese': _money(proiezione),
         'media_giorno': _money(media),
+        'media_mesi_precedenti': _money(
+            sum((_dec(c['media_giorno']) for c in confronti), ZERO) / Decimal(len(confronti))
+        ) if confronti else None,
+        'delta_vs_mesi_precedenti_pct': delta_vs_media_mesi,
+        'confronti': confronti,
     }
 
 
 def _build_analisi(categorie, priorita, andamento, delta_media_pct, periodo_label, mese=None) -> str:
-    if not categorie:
+    if not categorie and not mese:
         return (
             f"Nel periodo ({periodo_label}) non ci sono categorie con peso sufficiente "
             f"per un confronto utile."
         )
 
     parti = []
-    top = categorie[0]
-
     if mese and periodo_label == 'mese in corso':
-        parti.append(
-            f"Mese al giorno {mese['giorni_trascorsi']}/{mese['giorni_mese']}: "
-            f"media {_fmt_euro(mese['media_giorno'])}/giorno, "
-            f"proiezione fine mese circa {_fmt_euro(mese['proiezione_fine_mese'])} "
-            f"se mantieni questo ritmo."
-        )
+        if mese.get('incompleto'):
+            parti.append(
+                f"Mese incompleto: giorno {mese['giorni_trascorsi']} di {mese['giorni_mese']} "
+                f"(incassati {_fmt_euro(mese['totale_parziale'])})."
+            )
+        else:
+            parti.append(
+                f"Mese chiuso ({mese['giorni_mese']} giorni): "
+                f"totale {_fmt_euro(mese['totale_parziale'])}."
+            )
+        if mese.get('media_mesi_precedenti') is not None and mese.get('delta_vs_mesi_precedenti_pct') is not None:
+            parti.append(
+                f"Media/giorno attuale {_fmt_euro(mese['media_giorno'])} vs "
+                f"{_fmt_euro(mese['media_mesi_precedenti'])} negli stessi giorni "
+                f"dei mesi precedenti ({_format_delta(mese['delta_vs_mesi_precedenti_pct'])}): "
+                f"{'in crescita' if andamento == 'in_crescita' else 'in calo' if andamento == 'in_calo' else 'stabile'}."
+            )
+        if mese.get('incompleto'):
+            parti.append(
+                f"Se la media resta {_fmt_euro(mese['media_giorno'])}/giorno, "
+                f"chiusura stimata del mese ≈ {_fmt_euro(mese['proiezione_fine_mese'])} "
+                f"(mancano {mese['giorni_rimanenti']} giorni)."
+            )
 
-    parti.append(
-        f"Il mix è guidato da {top['label']} "
-        f"({str(top['share_pct']).replace('.', ',')}% · {_fmt_euro(top['importo'])})."
-    )
-
-    in_calo = [c for c in categorie if c['stato'] == 'in_calo']
-    if in_calo:
-        worst = min(in_calo, key=lambda c: c['euro_delta'])
+    if categorie:
+        top = categorie[0]
         parti.append(
-            f"Da recuperare: {worst['label']} ({_format_delta(worst['delta_pct'])}, "
-            f"{_fmt_euro(worst['euro_delta'])}) — scorte a vista, proposta attiva in banco."
+            f"Il mix è guidato da {top['label']} "
+            f"({str(top['share_pct']).replace('.', ',')}% · {_fmt_euro(top['importo'])})."
         )
+        in_calo = [c for c in categorie if c['stato'] == 'in_calo']
+        if in_calo:
+            worst = min(in_calo, key=lambda c: c['euro_delta'])
+            parti.append(
+                f"Da recuperare: {worst['label']} ({_format_delta(worst['delta_pct'])}, "
+                f"{_fmt_euro(worst['euro_delta'])}) — scorte a vista, proposta attiva in banco."
+            )
 
     if priorita:
         top_p = priorita[0]
-        parti.append(
-            f"Cosa spingere ora: {top_p['label']} — {top_p['motivo']}."
-        )
+        parti.append(f"Cosa spingere ora: {top_p['label']} — {top_p['motivo']}.")
         if len(priorita) > 1:
             altri = ', '.join(p['label'] for p in priorita[1:3])
             parti.append(f"Secondarie da presidiare: {altri}.")
 
-    if andamento == 'in_calo' and delta_media_pct is not None:
-        parti.append(
-            f"Ritmo giornaliero in calo ({_format_delta(delta_media_pct)}): "
-            f"priorità alle categorie in lista «spingere»."
-        )
-    elif andamento == 'in_crescita' and delta_media_pct is not None:
-        parti.append(
-            f"Ritmo giornaliero in crescita ({_format_delta(delta_media_pct)}): "
-            f"non far mancare i pezzi sulle categorie in accelerazione."
-        )
-
-    return ' '.join(parti)[:650]
+    return ' '.join(parti)[:700]
 
 
 def build_briefing(closures, period: str = 'month', *, today: date | None = None) -> dict:
     today = today or date.today()
     if period not in PERIODS:
         period = 'month'
-    curr_start, curr_end, prev_start, prev_end = period_windows(period, today)
-    curr = _aggregate(closures, curr_start, curr_end)
-    prev = _aggregate(closures, prev_start, prev_end)
 
     recent_end = today
     recent_start = today - timedelta(days=6)
@@ -358,12 +419,52 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
     recent = _aggregate(closures, recent_start, recent_end)
     recent_prev = _aggregate(closures, recent_prev_start, recent_prev_end)
 
-    delta_media_pct = _pct(curr['media_giorno'], prev['media_giorno'])
-    andamento = classify_andamento(delta_media_pct)
+    confronti = []
+    mese = None
+
+    if period == 'month':
+        curr_start, curr_end = _mtd_slice(today, 0)
+        curr = _aggregate(closures, curr_start, curr_end)
+        prev_aggs = []
+        for months_ago in range(1, MESI_CONFRONTO + 1):
+            start, end = _mtd_slice(today, months_ago)
+            agg = _aggregate(closures, start, end)
+            if agg['giorni'] <= 0:
+                continue
+            delta_m = _pct(curr['media_giorno'], agg['media_giorno'])
+            confronti.append({
+                'label': _mese_label(start),
+                'start': start.isoformat(),
+                'end': end.isoformat(),
+                'giorni': agg['giorni'],
+                'totale_parziale': _money(agg['totale']),
+                'media_giorno': _money(agg['media_giorno']),
+                'delta_pct': delta_m,
+            })
+            prev_aggs.append(agg)
+        prev = _average_dept_baseline(prev_aggs)
+        # Fallback: se non ci sono mesi precedenti, usa window classica
+        if not prev_aggs:
+            _cs, _ce, prev_start, prev_end = period_windows(period, today)
+            prev = _aggregate(closures, prev_start, prev_end)
+            prev_start_iso, prev_end_iso = prev_start.isoformat(), prev_end.isoformat()
+        else:
+            prev_start_iso = confronti[-1]['start']
+            prev_end_iso = confronti[0]['end']
+        delta_media_pct = _pct(curr['media_giorno'], prev['media_giorno'])
+        andamento = classify_andamento(delta_media_pct)
+        mese = _mese_context(curr, today, confronti, delta_media_pct)
+    else:
+        curr_start, curr_end, prev_start, prev_end = period_windows(period, today)
+        curr = _aggregate(closures, curr_start, curr_end)
+        prev = _aggregate(closures, prev_start, prev_end)
+        prev_start_iso, prev_end_iso = prev_start.isoformat(), prev_end.isoformat()
+        delta_media_pct = _pct(curr['media_giorno'], prev['media_giorno'])
+        andamento = classify_andamento(delta_media_pct)
+
     rows = _dept_rows(curr, prev, recent=recent, recent_prev=recent_prev)
     categorie = _categorie_payload(rows)
     priorita = _priorita_spingere(rows)
-    mese = _mese_context(curr, today) if period == 'month' else None
 
     andamento_label = {
         'in_crescita': 'In crescita',
@@ -371,12 +472,20 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
         'stabile': 'Stabile',
     }[andamento]
 
-    headline = (
-        f"{andamento_label}"
-        + (f" · ritmo {_format_delta(delta_media_pct)}" if delta_media_pct is not None else '')
-        + f" · {PERIOD_LABELS[period]}"
-        + (f" (giorno {mese['giorni_trascorsi']}/{mese['giorni_mese']})" if mese else '')
-    )
+    if mese:
+        headline = (
+            f"{andamento_label}"
+            + (f" · {_format_delta(delta_media_pct)} vs stessi giorni dei mesi prec." if delta_media_pct is not None else '')
+            + f" · giorno {mese['giorni_trascorsi']}/{mese['giorni_mese']}"
+            + f" · chiusura stimata {_fmt_euro(mese['proiezione_fine_mese'])}"
+        )
+    else:
+        headline = (
+            f"{andamento_label}"
+            + (f" · ritmo {_format_delta(delta_media_pct)}" if delta_media_pct is not None else '')
+            + f" · {PERIOD_LABELS[period]}"
+        )
+
     analisi = _build_analisi(
         categorie, priorita, andamento, delta_media_pct, PERIOD_LABELS[period], mese=mese,
     )
@@ -386,8 +495,8 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
         'periodo_label': PERIOD_LABELS[period],
         'curr_start': curr_start.isoformat(),
         'curr_end': curr_end.isoformat(),
-        'prev_start': prev_start.isoformat(),
-        'prev_end': prev_end.isoformat(),
+        'prev_start': prev_start_iso,
+        'prev_end': prev_end_iso,
         'andamento': andamento,
         'andamento_label': andamento_label,
         'delta_pct': delta_media_pct,
@@ -396,7 +505,7 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
         'media_giorno': _money(curr['media_giorno']),
         'media_giorno_precedente': _money(prev['media_giorno']),
         'giorni_chiusura': curr['giorni'],
-        'giorni_precedente': prev['giorni'],
+        'giorni_precedente': prev.get('giorni') or 0,
         'headline': headline,
         'categorie': categorie,
         'priorita': priorita,
@@ -427,15 +536,16 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
 
 
 BRIEFING_AI_PROMPT = """Sei il consulente operativo di una tabaccheria italiana.
-Hai JSON con categorie del periodo (spesso il MESE IN CORSO), momentum ultimi 7 giorni e priorità già calcolate.
+Hai JSON sul MESE IN CORSO (spesso incompleto): giorni trascorsi, confronto con gli STESSI giorni
+dei mesi precedenti, proiezione di chiusura se la media continua, categorie e priorità.
 
 Scrivi in italiano 4-6 frasi utili al bancone:
-1) come sta andando il mese/periodo (ritmo, non solo totale)
-2) 1-2 categorie da SPINGERE subito e perché
-3) 1 categoria da recuperare se in calo
-4) un'azione concreta (banco, scorte, proposta)
+1) sei in crescita/calo/stabile rispetto agli stessi giorni dei mesi scorsi (cita la %)
+2) se il ritmo resta così, come chiuderete il mese (proiezione)
+3) 1-2 categorie da SPINGERE subito e perché
+4) 1 categoria da recuperare se in calo, con un'azione concreta
 
-Regole: usa solo i numeri del JSON; niente titoli; niente elenchi lunghi; massimo 650 caratteri.
+Regole: usa solo i numeri del JSON; niente titoli; niente elenchi lunghi; massimo 700 caratteri.
 
 JSON:
 {kpi_json}
