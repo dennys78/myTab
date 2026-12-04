@@ -23,6 +23,15 @@ MESI_IT = (
     'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
     'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre',
 )
+# Servizi / flussi non caratterizzanti per l'andamento commerciale
+EXCLUDED_DEPTS = frozenset({
+    'MOONEY',
+    'MONEY',  # alias OCR
+    'LIS',
+    'PAGAMENTO FORNITORI',
+    'PAG FORNITORI',
+    'PAG. FORNITORI',
+})
 
 
 def _dec(value) -> Decimal:
@@ -56,6 +65,23 @@ def _format_delta(delta_pct) -> str:
 
 def _norm_dept(name) -> str:
     return ' '.join(str(name or '').upper().split())
+
+
+def _is_excluded_dept(name) -> bool:
+    """Mooney, LIS, Pagamento Fornitori: servizi, esclusi dall'andamento."""
+    key = _norm_dept(name)
+    if not key:
+        return False
+    if key in EXCLUDED_DEPTS:
+        return True
+    # Varianti tipo "PAGAMENTO AI FORNITORI" / "PAG.FORNITORI"
+    compact = key.replace('.', ' ').replace('-', ' ')
+    compact = ' '.join(compact.split())
+    if compact in EXCLUDED_DEPTS:
+        return True
+    if 'FORNITOR' in compact and compact.startswith('PAG'):
+        return True
+    return False
 
 
 def item_incassato(item) -> Decimal:
@@ -149,7 +175,7 @@ def _aggregate(closures, start: date, end: date):
             if amount <= 0:
                 continue
             key = _norm_dept(item.get('descrizione'))
-            if not key:
+            if not key or _is_excluded_dept(key):
                 continue
             labels.setdefault(key, str(item.get('descrizione') or key).strip() or key)
             by_dept[key] = by_dept.get(key, ZERO) + amount

@@ -10,6 +10,7 @@ from reconciliation.dashboard_briefing import (
     classify_andamento,
     item_incassato,
     period_windows,
+    _is_excluded_dept,
 )
 from reconciliation.models import CashClosure, CashClosureItem, Company
 
@@ -20,6 +21,44 @@ class DashboardBriefingUnitTests(TestCase):
         self.assertEqual(classify_andamento(-5), 'in_calo')
         self.assertEqual(classify_andamento(1), 'stabile')
         self.assertEqual(classify_andamento(None), 'stabile')
+
+    def test_servizi_esclusi_da_andamento(self):
+        self.assertTrue(_is_excluded_dept('Mooney'))
+        self.assertTrue(_is_excluded_dept('LIS'))
+        self.assertTrue(_is_excluded_dept('Pagamento Fornitori'))
+        self.assertTrue(_is_excluded_dept('PAG FORNITORI'))
+        self.assertFalse(_is_excluded_dept('TABACCHI'))
+        self.assertFalse(_is_excluded_dept('LOTTOMATICA'))
+
+        closures = [
+            {
+                'date': '2026-02-05',
+                'items': [
+                    {'descrizione': 'TABACCHI', 'entrate': 100, 'saldo': 100},
+                    {'descrizione': 'MOONEY', 'entrate': 5000, 'saldo': 5000},
+                    {'descrizione': 'LIS', 'entrate': 2000, 'saldo': 2000},
+                    {'descrizione': 'Pagamento Fornitori', 'entrate': 800, 'saldo': 800},
+                ],
+            },
+            {
+                'date': '2026-03-05',
+                'items': [
+                    {'descrizione': 'TABACCHI', 'entrate': 130, 'saldo': 130},
+                    {'descrizione': 'MOONEY', 'entrate': 100, 'saldo': 100},
+                    {'descrizione': 'LIS', 'entrate': 50, 'saldo': 50},
+                    {'descrizione': 'Pagamento Fornitori', 'entrate': 10, 'saldo': 10},
+                ],
+            },
+        ]
+        briefing = build_briefing(closures, 'month', today=date(2026, 3, 10))
+        labels = [c['label'].upper() for c in briefing['categorie']]
+        self.assertIn('TABACCHI', labels)
+        self.assertNotIn('MOONEY', labels)
+        self.assertNotIn('LIS', labels)
+        self.assertTrue(all('FORNITOR' not in l for l in labels))
+        # Senza i servizi il ritmo TABACCHI è in crescita (+30%)
+        self.assertEqual(briefing['andamento'], 'in_crescita')
+        self.assertEqual(briefing['totale'], 130.0)
 
     def test_item_incassato_preferisce_entrate(self):
         self.assertEqual(item_incassato({'entrate': 10, 'saldo': 3}), Decimal('10'))
