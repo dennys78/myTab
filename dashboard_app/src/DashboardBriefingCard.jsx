@@ -83,8 +83,8 @@ export default function DashboardBriefingCard() {
               <li key={line}>{line}</li>
             ))}
           </ul>
-          {!briefing.ai_used && (
-            <p className="dash-briefing__meta">Sintesi IA non disponibile — mostrati solo i fatti calcolati.</p>
+          {briefing.ai_used ? null : (
+            <p className="dash-briefing__meta">Fatti calcolati dalle chiusure (senza sintesi IA).</p>
           )}
         </div>
       )}

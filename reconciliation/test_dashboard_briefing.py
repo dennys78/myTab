@@ -62,9 +62,34 @@ class DashboardBriefingUnitTests(TestCase):
         self.assertEqual(briefing['andamento'], 'in_crescita')
         self.assertEqual(briefing['totale'], 380.0)
         self.assertEqual(briefing['totale_precedente'], 180.0)
+        self.assertEqual(briefing['media_giorno'], 190.0)
         self.assertTrue(1 <= len(briefing['bullets']) <= 3)
         joined = ' '.join(briefing['bullets']).upper()
+        self.assertIn('MEDIA GIORNALIERA', joined)
         self.assertIn('TABACCHI', joined)
+        self.assertNotIn('ALCOLICI', joined)
+
+    def test_micro_reparto_non_domina(self):
+        closures = [
+            {
+                'date': '2026-02-10',
+                'items': [
+                    {'descrizione': 'TABACCHI', 'entrate': 10000, 'saldo': 10000},
+                    {'descrizione': 'ALCOLICI', 'entrate': 10, 'saldo': 10},
+                ],
+            },
+            {
+                'date': '2026-03-05',
+                'items': [
+                    {'descrizione': 'TABACCHI', 'entrate': 11000, 'saldo': 11000},
+                    {'descrizione': 'ALCOLICI', 'entrate': 50, 'saldo': 50},
+                ],
+            },
+        ]
+        briefing = build_briefing(closures, 'month', today=date(2026, 3, 15))
+        joined = ' '.join(briefing['bullets']).upper()
+        self.assertIn('TABACCHI', joined)
+        self.assertNotIn('ALCOLICI', joined)
 
 
 class DashboardBriefingApiTests(TestCase):
