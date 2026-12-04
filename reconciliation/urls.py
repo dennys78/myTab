@@ -9,6 +9,7 @@ from . import n8n_giacenze_views, n8n_incassi_views, n8n_portale_views, n8n_taba
 from . import portale_views
 from . import tabacchi_views
 from . import tabauno_portal
+from . import dashboard_views
 
 urlpatterns = [
     # Auth
@@ -22,6 +23,8 @@ urlpatterns = [
     path('api/users/<int:user_id>/delete/',         views.api_user_delete),
     path('api/users/<int:user_id>/update/',         views.api_user_update),
     path('api/users/<int:user_id>/change-password/', views.api_user_change_password),
+
+    path('api/dashboard/briefing/',                 dashboard_views.api_dashboard_briefing),
 
     # Chiusure
     path('api/closures/insert/',                    views.api_insert_closure),

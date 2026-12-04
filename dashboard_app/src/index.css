@@ -635,6 +635,121 @@ h2 {
   }
 }
 
+.dash-briefing {
+  margin: 1.25rem 0 0;
+}
+
+.dash-briefing__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.dash-briefing__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.dash-briefing__hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.dash-briefing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.55rem;
+}
+
+.dash-briefing__period {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.dash-briefing__period-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dash-briefing__period select {
+  min-height: var(--gia-control-h, 2.35rem);
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.dash-briefing__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dash-briefing__card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01)), var(--bg-card);
+}
+
+.dash-briefing--up {
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.dash-briefing--down {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.dash-briefing--flat {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.dash-briefing__headline {
+  margin: 0 0 0.55rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.dash-briefing__sintesi {
+  margin: 0 0 0.65rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.dash-briefing__bullets {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.dash-briefing__bullets li + li {
+  margin-top: 0.25rem;
+}
+
+.dash-briefing__meta {
+  margin: 0.65rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.dash-briefing__error {
+  margin-bottom: 0.65rem;
+}
+
 .stat-card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015)), var(--bg-card);
   border: 1px solid var(--border);

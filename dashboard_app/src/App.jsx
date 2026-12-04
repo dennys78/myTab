@@ -24,6 +24,7 @@ import PromemoriaDashboardCard from './PromemoriaDashboardCard';
 import PromemoriaMovimentiDashboardCard from './PromemoriaMovimentiDashboardCard';
 import RepartiTrendCharts from './RepartiTrendCharts';
 import IncassatoDashboardSection from './IncassatoDashboardSection';
+import DashboardBriefingCard from './DashboardBriefingCard';
 import MyTabBrand from './MyTabBrand';
 import { getVisibleNavItems, canAccessView } from './navConfig';
 import { useLandscapeOnMobile } from './useLandscapeOnMobile';
@@ -725,6 +726,10 @@ function AppShell() {
 
             {currentView === 'dashboard' && (
               <RepartiTrendCharts closures={closures} />
+            )}
+
+            {currentView === 'dashboard' && (
+              <DashboardBriefingCard />
             )}
 
             {currentView === 'chiusure' && (
