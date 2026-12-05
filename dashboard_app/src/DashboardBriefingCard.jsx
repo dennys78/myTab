@@ -106,7 +106,8 @@ export default function DashboardBriefingCard() {
               {briefing.mese.incompleto && (
                 <p>
                   Se il ritmo continua: chiusura stimata ≈ {formatEuro(briefing.mese.proiezione_fine_mese)}
-                  {' · '}restano {briefing.mese.giorni_rimanenti} giorni
+                  {' · '}restano {briefing.mese.giorni_aperti_rimanenti ?? briefing.mese.giorni_rimanenti} giorni aperti
+                  {' '}(domeniche escluse)
                 </p>
               )}
               {(briefing.mese.confronti || []).length > 0 && (
@@ -144,6 +145,7 @@ export default function DashboardBriefingCard() {
                 <span role="columnheader">Mix</span>
                 <span role="columnheader">vs prec.</span>
                 <span role="columnheader">7gg</span>
+                <span role="columnheader">Prev. mese</span>
               </div>
               {briefing.categorie.map((cat) => (
                 <div
@@ -156,6 +158,9 @@ export default function DashboardBriefingCard() {
                   <span role="cell">{String(cat.share_pct).replace('.', ',')}%</span>
                   <span role="cell">{formatDelta(cat.delta_pct)}</span>
                   <span role="cell">{formatDelta(cat.momentum_pct)}</span>
+                  <span role="cell" className="dash-briefing__cat-prev">
+                    {cat.proiezione_fine_mese != null ? formatEuro(cat.proiezione_fine_mese) : '—'}
+                  </span>
                 </div>
               ))}
             </div>

@@ -209,7 +209,37 @@ def _is_material(amount_curr, amount_prev, totale_curr) -> bool:
     return abs(amount_curr - amount_prev) >= MIN_EURO_MOVIMENTO
 
 
-def _dept_rows(curr, prev, *, recent=None, recent_prev=None) -> list[dict]:
+def _is_sunday(day: date) -> bool:
+    return day.weekday() == 6
+
+
+def _count_open_days(start: date, end: date) -> int:
+    """Giorni di apertura (lun–sab) inclusivi; domeniche escluse."""
+    if end < start:
+        return 0
+    total = 0
+    day = start
+    while day <= end:
+        if not _is_sunday(day):
+            total += 1
+        day += timedelta(days=1)
+    return total
+
+
+def _remaining_open_days(today: date) -> int:
+    """Giorni aperti ancora da lavorare: da domani a fine mese, senza domeniche."""
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    month_end = date(today.year, today.month, days_in_month)
+    return _count_open_days(today + timedelta(days=1), month_end)
+
+
+def _project_close(amount, media_giorno, giorni_aperti_rimanenti: int) -> Decimal:
+    if media_giorno <= 0 or giorni_aperti_rimanenti <= 0:
+        return _dec(amount)
+    return _dec(amount) + _dec(media_giorno) * Decimal(giorni_aperti_rimanenti)
+
+
+def _dept_rows(curr, prev, *, recent=None, recent_prev=None, giorni_aperti_rimanenti: int | None = None) -> list[dict]:
     labels = {**prev['labels'], **curr['labels']}
     if recent:
         labels.update(recent.get('labels') or {})
@@ -224,6 +254,10 @@ def _dept_rows(curr, prev, *, recent=None, recent_prev=None) -> list[dict]:
         recent_amt = (recent or {}).get('by_dept', {}).get(key, ZERO)
         recent_prev_amt = (recent_prev or {}).get('by_dept', {}).get(key, ZERO)
         momentum_pct = _pct(recent_amt, recent_prev_amt) if recent else None
+        media_giorno = amount / Decimal(giorni)
+        proiezione = None
+        if giorni_aperti_rimanenti is not None:
+            proiezione = _project_close(amount, media_giorno, giorni_aperti_rimanenti)
         rows.append({
             'key': key,
             'label': labels.get(key, key),
@@ -232,7 +266,8 @@ def _dept_rows(curr, prev, *, recent=None, recent_prev=None) -> list[dict]:
             'euro_delta': amount - prev_amt,
             'delta_pct': delta_pct,
             'share': float(_share_pct(amount, curr['totale'])),
-            'media_giorno': amount / Decimal(giorni),
+            'media_giorno': media_giorno,
+            'proiezione': proiezione,
             'stato': classify_andamento(delta_pct),
             'recent': recent_amt,
             'momentum_pct': momentum_pct,
@@ -244,6 +279,7 @@ def _dept_rows(curr, prev, *, recent=None, recent_prev=None) -> list[dict]:
 def _categorie_payload(rows: list[dict]) -> list[dict]:
     out = []
     for row in rows[:MAX_CATEGORIE]:
+        proiezione = row.get('proiezione')
         out.append({
             'label': row['label'],
             'importo': _money(row['amount']),
@@ -251,6 +287,7 @@ def _categorie_payload(rows: list[dict]) -> list[dict]:
             'delta_pct': row['delta_pct'],
             'euro_delta': _money(row['euro_delta']),
             'media_giorno': _money(row['media_giorno']),
+            'proiezione_fine_mese': _money(proiezione) if proiezione is not None else None,
             'stato': row['stato'],
             'momentum_pct': row.get('momentum_pct'),
             'riga': (
@@ -261,6 +298,10 @@ def _categorie_payload(rows: list[dict]) -> list[dict]:
                 + (
                     f" · ultimi 7gg {_format_delta(row['momentum_pct'])}"
                     if row.get('momentum_pct') is not None else ''
+                )
+                + (
+                    f" · prev. mese {_fmt_euro(proiezione)}"
+                    if proiezione is not None else ''
                 )
             ),
         })
@@ -356,15 +397,18 @@ def _mese_context(curr, today: date, confronti: list[dict], delta_vs_media_mesi)
     days_in_month = calendar.monthrange(today.year, today.month)[1]
     giorni_trascorsi = today.day
     giorni_rimanenti = max(0, days_in_month - giorni_trascorsi)
+    # Proiezione su giorni aperti (lun–sab): le domeniche non contano.
+    giorni_aperti_rimanenti = _remaining_open_days(today)
     media = curr['media_giorno']
-    # Proiezione: totale già fatto + media attuale × giorni restanti del mese.
-    proiezione = curr['totale'] + media * Decimal(giorni_rimanenti) if media > 0 else curr['totale']
+    proiezione = _project_close(curr['totale'], media, giorni_aperti_rimanenti)
     incompleto = giorni_trascorsi < days_in_month
     return {
         'incompleto': incompleto,
         'giorni_trascorsi': giorni_trascorsi,
         'giorni_mese': days_in_month,
         'giorni_rimanenti': giorni_rimanenti,
+        'giorni_aperti_rimanenti': giorni_aperti_rimanenti,
+        'domeniche_escluse': True,
         'totale_parziale': _money(curr['totale']),
         'proiezione_fine_mese': _money(proiezione),
         'media_giorno': _money(media),
@@ -403,10 +447,11 @@ def _build_analisi(categorie, priorita, andamento, delta_media_pct, periodo_labe
                 f"{'in crescita' if andamento == 'in_crescita' else 'in calo' if andamento == 'in_calo' else 'stabile'}."
             )
         if mese.get('incompleto'):
+            aperti = mese.get('giorni_aperti_rimanenti', mese['giorni_rimanenti'])
             parti.append(
-                f"Se la media resta {_fmt_euro(mese['media_giorno'])}/giorno, "
+                f"Se la media resta {_fmt_euro(mese['media_giorno'])}/giorno aperto, "
                 f"chiusura stimata del mese ≈ {_fmt_euro(mese['proiezione_fine_mese'])} "
-                f"(mancano {mese['giorni_rimanenti']} giorni)."
+                f"(mancano {aperti} giorni aperti, domeniche escluse)."
             )
 
     if categorie:
@@ -480,6 +525,7 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
         delta_media_pct = _pct(curr['media_giorno'], prev['media_giorno'])
         andamento = classify_andamento(delta_media_pct)
         mese = _mese_context(curr, today, confronti, delta_media_pct)
+        giorni_aperti_rimanenti = mese['giorni_aperti_rimanenti'] if mese.get('incompleto') else 0
     else:
         curr_start, curr_end, prev_start, prev_end = period_windows(period, today)
         curr = _aggregate(closures, curr_start, curr_end)
@@ -487,8 +533,13 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
         prev_start_iso, prev_end_iso = prev_start.isoformat(), prev_end.isoformat()
         delta_media_pct = _pct(curr['media_giorno'], prev['media_giorno'])
         andamento = classify_andamento(delta_media_pct)
+        giorni_aperti_rimanenti = None
 
-    rows = _dept_rows(curr, prev, recent=recent, recent_prev=recent_prev)
+    rows = _dept_rows(
+        curr, prev,
+        recent=recent, recent_prev=recent_prev,
+        giorni_aperti_rimanenti=giorni_aperti_rimanenti,
+    )
     categorie = _categorie_payload(rows)
     priorita = _priorita_spingere(rows)
 
@@ -551,6 +602,7 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
                     'delta_pct': c['delta_pct'],
                     'euro_delta': c['euro_delta'],
                     'momentum_7gg_pct': c.get('momentum_pct'),
+                    'proiezione_fine_mese': c.get('proiezione_fine_mese'),
                     'stato': c['stato'],
                 }
                 for c in categorie
@@ -563,12 +615,13 @@ def build_briefing(closures, period: str = 'month', *, today: date | None = None
 
 BRIEFING_AI_PROMPT = """Sei il consulente operativo di una tabaccheria italiana.
 Hai JSON sul MESE IN CORSO (spesso incompleto): giorni trascorsi, confronto con gli STESSI giorni
-dei mesi precedenti, proiezione di chiusura se la media continua, categorie e priorità.
+dei mesi precedenti, proiezione di chiusura su giorni APERTI (domeniche escluse),
+categorie con proiezione_fine_mese e priorità.
 
 Scrivi in italiano 4-6 frasi utili al bancone:
 1) sei in crescita/calo/stabile rispetto agli stessi giorni dei mesi scorsi (cita la %)
-2) se il ritmo resta così, come chiuderete il mese (proiezione)
-3) 1-2 categorie da SPINGERE subito e perché
+2) se il ritmo resta così, come chiuderete il mese (proiezione, ricordando che la domenica siete chiusi)
+3) 1-2 categorie da SPINGERE subito e perché (cita anche la previsione di chiusura se utile)
 4) 1 categoria da recuperare se in calo, con un'azione concreta
 
 Regole: usa solo i numeri del JSON; niente titoli; niente elenchi lunghi; massimo 700 caratteri.

@@ -171,10 +171,12 @@ class DashboardBriefingUnitTests(TestCase):
         self.assertEqual(mese['giorni_trascorsi'], 10)
         self.assertEqual(mese['giorni_mese'], 31)
         self.assertEqual(mese['giorni_rimanenti'], 21)
-        # 2 chiusure × 200 = 400; media 200; proiezione 400 + 200*21 = 4600
+        # 11–31 marzo 2026: 21 giorni calendario, 3 domeniche (15/22/29) → 18 aperti
+        self.assertEqual(mese['giorni_aperti_rimanenti'], 18)
+        # 2 chiusure × 200 = 400; media 200; proiezione 400 + 200*18 = 4000
         self.assertEqual(mese['totale_parziale'], 400.0)
         self.assertEqual(mese['media_giorno'], 200.0)
-        self.assertEqual(mese['proiezione_fine_mese'], 4600.0)
+        self.assertEqual(mese['proiezione_fine_mese'], 4000.0)
         self.assertEqual(briefing['andamento'], 'in_crescita')
         self.assertGreaterEqual(len(mese['confronti']), 2)
         labels = [c['label'] for c in mese['confronti']]
@@ -184,7 +186,9 @@ class DashboardBriefingUnitTests(TestCase):
         feb = next(c for c in mese['confronti'] if 'febbraio' in c['label'])
         self.assertEqual(feb['totale_parziale'], 240.0)
         self.assertIn('chiusura stimata', briefing['headline'].lower())
-        self.assertIn('proiezione', briefing['analisi'].lower())
+        self.assertIn('domeniche', briefing['analisi'].lower())
+        tab = next(c for c in briefing['categorie'] if 'TABACCHI' in c['label'].upper())
+        self.assertEqual(tab['proiezione_fine_mese'], 4000.0)
 
 
 class DashboardBriefingApiTests(TestCase):
