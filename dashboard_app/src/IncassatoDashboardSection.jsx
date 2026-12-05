@@ -8,9 +8,10 @@ import {
   INCASSATO_PERIOD_OPTIONS,
   INCASSATO_SCOPE_ALL,
   averageNonZeroValues,
+  getCurrentMonthForecast,
   getCurrentMonthName,
   getDailyIncassatoSeries,
-  getMonthlyIncassatoSeries,
+  getMonthlyIncassatoSeriesWithForecast,
   getTotalIncassatoForMonth,
   getTotalIncassatoForYear,
 } from './incassatoUtils';
@@ -72,8 +73,12 @@ export default function IncassatoDashboardSection({ closures }) {
     [closures, year, monthIndex, deptKey],
   );
   const monthlySeries = useMemo(
-    () => getMonthlyIncassatoSeries(closures, year, deptKey),
+    () => getMonthlyIncassatoSeriesWithForecast(closures, year, deptKey),
     [closures, year, deptKey],
+  );
+  const monthForecast = useMemo(
+    () => getCurrentMonthForecast(closures, year, monthIndex, deptKey),
+    [closures, year, monthIndex, deptKey],
   );
 
   const mainTotal = period === 'year' ? yearTotal : monthTotal;
@@ -83,6 +88,7 @@ export default function IncassatoDashboardSection({ closures }) {
   const monthlyAvg = averageNonZeroValues(monthlySeries.filter((m) => m.value > 0));
 
   const highlightIndex = period === 'year' ? monthIndex : null;
+  const showMonthForecast = monthForecast.incomplete && monthForecast.projected > monthForecast.partial;
 
   return (
     <section className="incassato-section" aria-labelledby="incassato-heading">
@@ -103,6 +109,13 @@ export default function IncassatoDashboardSection({ closures }) {
             {period === 'month'
               ? <> Media giornaliera (giorni con incasso): <strong>€ {dailyAvg.toFixed(2)}</strong>.</>
               : <> Media mensile (mesi con incasso): <strong>€ {monthlyAvg.toFixed(2)}</strong>.</>}
+            {showMonthForecast && (
+              <>
+                {' '}Proiezione chiusura mese (domeniche escluse):{' '}
+                <strong>€ {monthForecast.projected.toFixed(2)}</strong>
+                {' '}· restano {monthForecast.remainingOpenDays} giorni aperti.
+              </>
+            )}
           </p>
         </div>
         <div className="incassato-section__filters">
@@ -136,7 +149,7 @@ export default function IncassatoDashboardSection({ closures }) {
         </div>
       </div>
 
-      <div className="incassato-kpis">
+      <div className={`incassato-kpis${showMonthForecast ? ' incassato-kpis--with-forecast' : ''}`}>
         <div className="incassato-kpi incassato-kpi--primary">
           <span className="incassato-kpi__label">
             {period === 'year' ? `Totale ${year}` : `${monthName} ${year}`}
@@ -151,15 +164,30 @@ export default function IncassatoDashboardSection({ closures }) {
             € {(period === 'year' ? monthlyAvg : dailyAvg).toFixed(2)}
           </span>
         </div>
+        {showMonthForecast && (
+          <div className="incassato-kpi incassato-kpi--forecast">
+            <span className="incassato-kpi__label">Prev. chiusura mese</span>
+            <span className="incassato-kpi__value">€ {monthForecast.projected.toFixed(2)}</span>
+          </div>
+        )}
       </div>
 
       <div className="incassato-chart-wrap">
         <h3 className="incassato-chart-title">
           {period === 'year' ? `Incassato per mese — ${year}` : `Incassato giornaliero — ${monthName} ${year}`}
+          {period === 'year' && showMonthForecast && (
+            <span className="incassato-chart-legend">
+              <span className="incassato-chart-legend__swatch incassato-chart-legend__swatch--actual" />
+              Attuale
+              <span className="incassato-chart-legend__swatch incassato-chart-legend__swatch--forecast" />
+              Previsto
+            </span>
+          )}
         </h3>
         <BarColumnChart
           series={chartSeries}
           barColor="#22c55e"
+          forecastColor="#38bdf8"
           highlightIndex={highlightIndex}
           ariaLabel={period === 'year' ? 'Incassato per mese nell anno corrente' : 'Incassato giornaliero nel mese corrente'}
           svgClassName="bar-column-chart-svg incassato-chart-svg"

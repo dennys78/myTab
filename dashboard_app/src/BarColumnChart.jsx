@@ -15,6 +15,7 @@ export default function BarColumnChart({
   chartW = BAR_CHART_W,
   chartH = BAR_CHART_H,
   barColor = '#22c55e',
+  forecastColor = '#38bdf8',
   barMutedOpacity = 0.55,
   highlightIndex = null,
   ariaLabel = 'Grafico a colonne',
@@ -30,15 +31,34 @@ export default function BarColumnChart({
 
   const chart = useMemo(() => {
     if (!series.length) return null;
-    const maxVal = Math.max(...series.map((p) => p.value), 1);
+    const maxVal = Math.max(
+      ...series.map((p) => Math.max(Number(p.value) || 0, Number(p.forecast) || 0)),
+      1,
+    );
     const barGap = 4;
     const barW = Math.max(4, (plotW - barGap * (series.length - 1)) / series.length);
 
     const bars = series.map((p, i) => {
-      const h = p.value > 0 ? (p.value / maxVal) * plotH : 0;
+      const value = Number(p.value) || 0;
+      const forecast = Number(p.forecast) || 0;
+      const showForecast = forecast > value;
+      const h = value > 0 ? (value / maxVal) * plotH : 0;
+      const forecastH = showForecast ? (forecast / maxVal) * plotH : 0;
       const x = pad.left + i * (barW + barGap);
       const y = pad.top + plotH - h;
-      return { ...p, x, y, w: barW, h, i };
+      const forecastY = pad.top + plotH - forecastH;
+      return {
+        ...p,
+        value,
+        forecast: showForecast ? forecast : null,
+        x,
+        y,
+        forecastY,
+        w: barW,
+        h,
+        forecastH,
+        i,
+      };
     });
 
     const yTicks = [0, maxVal * 0.5, maxVal];
@@ -82,20 +102,41 @@ export default function BarColumnChart({
       })}
       {bars.map((b) => {
         const isHighlight = highlightIndex != null && b.i === highlightIndex;
-        const showValue = b.value > 0 && b.w >= 10;
-        const label = formatBarValue(b.value);
-        const labelInside = showValue && b.h >= (mobile ? 26 : 22);
-        const labelY = labelInside ? b.y + (mobile ? 16 : 14) : Math.max(pad.top + 10, b.y - 6);
+        const hasForecast = b.forecast != null && b.forecastH > b.h;
+        const displayValue = hasForecast ? b.forecast : b.value;
+        const showValue = displayValue > 0 && b.w >= 10;
+        const label = formatBarValue(displayValue);
+        const topY = hasForecast ? b.forecastY : b.y;
+        const topH = hasForecast ? b.forecastH : b.h;
+        const labelInside = showValue && topH >= (mobile ? 26 : 22);
+        const labelY = labelInside ? topY + (mobile ? 16 : 14) : Math.max(pad.top + 10, topY - 6);
         const compact = b.w < (mobile ? 22 : 18);
         const valueClass = [
           'bar-column-chart-value',
           isHighlight ? 'bar-column-chart-value--highlight' : '',
+          hasForecast ? 'bar-column-chart-value--forecast' : '',
           labelInside ? 'bar-column-chart-value--inside' : '',
           compact ? 'bar-column-chart-value--compact' : '',
         ].filter(Boolean).join(' ');
 
         return (
           <g key={`${b.label}-${b.i}`}>
+            {/* Barra previsionale (dietro): altezza = chiusura stimata mese */}
+            {hasForecast && (
+              <rect
+                x={b.x}
+                y={b.forecastY}
+                width={b.w}
+                height={b.forecastH}
+                rx={3}
+                fill={forecastColor}
+                fillOpacity={0.42}
+                className="bar-column-chart-forecast"
+              >
+                <title>{`${b.label}: previsto € ${b.forecast.toFixed(2)} (attuale € ${b.value.toFixed(2)})`}</title>
+              </rect>
+            )}
+            {/* Barra reale (davanti) */}
             {b.h > 0 && (
               <rect
                 x={b.x}
@@ -104,9 +145,13 @@ export default function BarColumnChart({
                 height={b.h}
                 rx={3}
                 fill={barColor}
-                fillOpacity={isHighlight ? 1 : barMutedOpacity}
+                fillOpacity={isHighlight || hasForecast ? 1 : barMutedOpacity}
               >
-                <title>{`${b.label}: € ${b.value.toFixed(2)}`}</title>
+                <title>
+                  {hasForecast
+                    ? `${b.label}: attuale € ${b.value.toFixed(2)} · previsto € ${b.forecast.toFixed(2)}`
+                    : `${b.label}: € ${b.value.toFixed(2)}`}
+                </title>
               </rect>
             )}
             {showValue && (

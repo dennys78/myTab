@@ -103,6 +103,83 @@ export function averageNonZeroValues(series) {
   return roundMoney(values.reduce((a, b) => a + b, 0) / values.length);
 }
 
+/** Giorni aperti (lun–sab) inclusivi tra due date. */
+export function countOpenDaysFromTo(startDate, endDate) {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0;
+  start.setHours(12, 0, 0, 0);
+  end.setHours(12, 0, 0, 0);
+  let n = 0;
+  const cur = new Date(start);
+  while (cur <= end) {
+    if (cur.getDay() !== 0) n += 1;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return n;
+}
+
+/** Giorni aperti ancora da lavorare: da domani a fine mese, senza domeniche. */
+export function remainingOpenDaysInMonth(today = new Date()) {
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const last = new Date(y, m + 1, 0);
+  const tomorrow = new Date(y, m, today.getDate() + 1);
+  if (tomorrow > last) return 0;
+  return countOpenDaysFromTo(tomorrow, last);
+}
+
+export function projectMonthClose(partialTotal, dailyAvg, remainingOpenDays) {
+  const partial = Number(partialTotal) || 0;
+  const avg = Number(dailyAvg) || 0;
+  const days = Math.max(0, Number(remainingOpenDays) || 0);
+  if (avg <= 0 || days <= 0) return roundMoney(partial);
+  return roundMoney(partial + avg * days);
+}
+
+/**
+ * Proiezione chiusura mese corrente per scope (totale o reparto).
+ * Media = media dei giorni con incasso; giorni restanti = aperti (no domeniche).
+ */
+export function getCurrentMonthForecast(closures, year, monthIndex, deptKey = INCASSATO_SCOPE_ALL, today = new Date()) {
+  const partial = getTotalIncassatoForMonth(closures, year, monthIndex, deptKey);
+  const dailySeries = getDailyIncassatoSeries(closures, year, monthIndex, deptKey);
+  const dailyAvg = averageNonZeroValues(dailySeries);
+  const remainingOpen = remainingOpenDaysInMonth(today);
+  const incomplete = today.getFullYear() === year
+    && today.getMonth() === monthIndex
+    && today.getDate() < new Date(year, monthIndex + 1, 0).getDate();
+  const projected = incomplete
+    ? projectMonthClose(partial, dailyAvg, remainingOpen)
+    : partial;
+  return {
+    partial,
+    dailyAvg,
+    remainingOpenDays: remainingOpen,
+    projected,
+    incomplete: Boolean(incomplete && remainingOpen > 0),
+  };
+}
+
+/** Serie mensile con forecast sul mese corrente (se incompleto). */
+export function getMonthlyIncassatoSeriesWithForecast(
+  closures,
+  year,
+  deptKey = INCASSATO_SCOPE_ALL,
+  today = new Date(),
+) {
+  const series = getMonthlyIncassatoSeries(closures, year, deptKey);
+  if (today.getFullYear() !== year) return series;
+  const monthIndex = today.getMonth();
+  const forecast = getCurrentMonthForecast(closures, year, monthIndex, deptKey, today);
+  if (!forecast.incomplete || !(forecast.projected > forecast.partial)) return series;
+  return series.map((point) => (
+    point.monthIndex === monthIndex
+      ? { ...point, forecast: forecast.projected }
+      : point
+  ));
+}
+
 export const INCASSATO_PERIOD_OPTIONS = [
   { value: 'month', label: 'Mese corrente' },
   { value: 'year', label: 'Anno corrente' },
