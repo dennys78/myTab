@@ -111,9 +111,10 @@ export default function IncassatoDashboardSection({ closures }) {
               : <> Media mensile (mesi con incasso): <strong>€ {monthlyAvg.toFixed(2)}</strong>.</>}
             {showMonthForecast && (
               <>
-                {' '}Proiezione chiusura mese (domeniche escluse):{' '}
-                <strong>€ {monthForecast.projected.toFixed(2)}</strong>
-                {' '}· restano {monthForecast.remainingOpenDays} giorni aperti.
+                {' '}Proiezione chiusura mese: media € {Number(monthForecast.dailyAvg || 0).toFixed(2)}/giorno
+                {' '}su {monthForecast.openElapsedDays} giorni aperti trascorsi
+                {' '}→ <strong>€ {monthForecast.projected.toFixed(2)}</strong>
+                {' '}(restano {monthForecast.remainingOpenDays} giorni aperti, domeniche escluse).
               </>
             )}
           </p>
@@ -178,9 +179,9 @@ export default function IncassatoDashboardSection({ closures }) {
           {period === 'year' && showMonthForecast && (
             <span className="incassato-chart-legend">
               <span className="incassato-chart-legend__swatch incassato-chart-legend__swatch--actual" />
-              Attuale
+              Incassato
               <span className="incassato-chart-legend__swatch incassato-chart-legend__swatch--forecast" />
-              Previsto
+              Proiezione fine mese
             </span>
           )}
         </h3>

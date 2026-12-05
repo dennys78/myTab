@@ -139,22 +139,26 @@ export function projectMonthClose(partialTotal, dailyAvg, remainingOpenDays) {
 
 /**
  * Proiezione chiusura mese corrente per scope (totale o reparto).
- * Media = media dei giorni con incasso; giorni restanti = aperti (no domeniche).
+ * Media = totale finora / giorni aperti già trascorsi (lun–sab, domeniche escluse).
+ * Giorni restanti = aperti da domani a fine mese.
  */
 export function getCurrentMonthForecast(closures, year, monthIndex, deptKey = INCASSATO_SCOPE_ALL, today = new Date()) {
   const partial = getTotalIncassatoForMonth(closures, year, monthIndex, deptKey);
-  const dailySeries = getDailyIncassatoSeries(closures, year, monthIndex, deptKey);
-  const dailyAvg = averageNonZeroValues(dailySeries);
-  const remainingOpen = remainingOpenDaysInMonth(today);
-  const incomplete = today.getFullYear() === year
-    && today.getMonth() === monthIndex
-    && today.getDate() < new Date(year, monthIndex + 1, 0).getDate();
+  const monthStart = new Date(year, monthIndex, 1);
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const sameMonth = today.getFullYear() === year && today.getMonth() === monthIndex;
+  const elapsedEnd = sameMonth ? today : new Date(year, monthIndex, lastDay);
+  const openElapsed = countOpenDaysFromTo(monthStart, elapsedEnd);
+  const dailyAvg = openElapsed > 0 ? roundMoney(partial / openElapsed) : null;
+  const remainingOpen = sameMonth ? remainingOpenDaysInMonth(today) : 0;
+  const incomplete = sameMonth && today.getDate() < lastDay;
   const projected = incomplete
     ? projectMonthClose(partial, dailyAvg, remainingOpen)
     : partial;
   return {
     partial,
     dailyAvg,
+    openElapsedDays: openElapsed,
     remainingOpenDays: remainingOpen,
     projected,
     incomplete: Boolean(incomplete && remainingOpen > 0),

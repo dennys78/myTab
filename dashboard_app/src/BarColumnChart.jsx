@@ -42,21 +42,27 @@ export default function BarColumnChart({
       const value = Number(p.value) || 0;
       const forecast = Number(p.forecast) || 0;
       const showForecast = forecast > value;
+      const remaining = showForecast ? forecast - value : 0;
       const h = value > 0 ? (value / maxVal) * plotH : 0;
-      const forecastH = showForecast ? (forecast / maxVal) * plotH : 0;
+      const remainingH = remaining > 0 ? (remaining / maxVal) * plotH : 0;
+      const totalH = h + remainingH;
       const x = pad.left + i * (barW + barGap);
+      // Verde dal basso: 0 → attuale
       const y = pad.top + plotH - h;
-      const forecastY = pad.top + plotH - forecastH;
+      // Azzurro SOLO sopra il verde: attuale → proiezione
+      const remainingY = pad.top + plotH - totalH;
       return {
         ...p,
         value,
         forecast: showForecast ? forecast : null,
+        remaining: showForecast ? remaining : null,
         x,
         y,
-        forecastY,
+        remainingY,
         w: barW,
         h,
-        forecastH,
+        remainingH,
+        totalH,
         i,
       };
     });
@@ -102,67 +108,95 @@ export default function BarColumnChart({
       })}
       {bars.map((b) => {
         const isHighlight = highlightIndex != null && b.i === highlightIndex;
-        const hasForecast = b.forecast != null && b.forecastH > b.h;
-        const displayValue = hasForecast ? b.forecast : b.value;
-        const showValue = displayValue > 0 && b.w >= 10;
-        const label = formatBarValue(displayValue);
-        const topY = hasForecast ? b.forecastY : b.y;
-        const topH = hasForecast ? b.forecastH : b.h;
-        const labelInside = showValue && topH >= (mobile ? 26 : 22);
-        const labelY = labelInside ? topY + (mobile ? 16 : 14) : Math.max(pad.top + 10, topY - 6);
+        const hasForecast = b.forecast != null && b.remainingH > 0;
         const compact = b.w < (mobile ? 22 : 18);
-        const valueClass = [
+        const showTopLabel = (hasForecast ? b.forecast : b.value) > 0 && b.w >= 10;
+        const topY = hasForecast ? b.remainingY : b.y;
+        const topH = hasForecast ? b.totalH : b.h;
+        const topLabelInside = showTopLabel && topH >= (mobile ? 26 : 22);
+        const topLabelY = topLabelInside
+          ? topY + (mobile ? 16 : 14)
+          : Math.max(pad.top + 10, topY - 6);
+        const topValueClass = [
           'bar-column-chart-value',
           isHighlight ? 'bar-column-chart-value--highlight' : '',
           hasForecast ? 'bar-column-chart-value--forecast' : '',
-          labelInside ? 'bar-column-chart-value--inside' : '',
+          topLabelInside ? 'bar-column-chart-value--inside' : '',
           compact ? 'bar-column-chart-value--compact' : '',
         ].filter(Boolean).join(' ');
 
+        // Etichetta sull'incasso reale se la fascia verde è abbastanza alta
+        const showActualLabel = hasForecast && b.h >= (mobile ? 22 : 20) && b.w >= 12;
+
         return (
           <g key={`${b.label}-${b.i}`}>
-            {/* Barra previsionale (dietro): altezza = chiusura stimata mese */}
-            {hasForecast && (
-              <rect
-                x={b.x}
-                y={b.forecastY}
-                width={b.w}
-                height={b.forecastH}
-                rx={3}
-                fill={forecastColor}
-                fillOpacity={0.42}
-                className="bar-column-chart-forecast"
-              >
-                <title>{`${b.label}: previsto € ${b.forecast.toFixed(2)} (attuale € ${b.value.toFixed(2)})`}</title>
-              </rect>
-            )}
-            {/* Barra reale (davanti) */}
+            {/* Verde: incasso effettivo finora */}
             {b.h > 0 && (
               <rect
                 x={b.x}
                 y={b.y}
                 width={b.w}
                 height={b.h}
-                rx={3}
+                rx={hasForecast ? 0 : 3}
+                ry={hasForecast ? 0 : 3}
                 fill={barColor}
                 fillOpacity={isHighlight || hasForecast ? 1 : barMutedOpacity}
               >
                 <title>
                   {hasForecast
-                    ? `${b.label}: attuale € ${b.value.toFixed(2)} · previsto € ${b.forecast.toFixed(2)}`
+                    ? `${b.label}: incassato € ${b.value.toFixed(2)} · proiezione fine mese € ${b.forecast.toFixed(2)}`
                     : `${b.label}: € ${b.value.toFixed(2)}`}
                 </title>
               </rect>
             )}
-            {showValue && (
+            {/* Azzurro: solo la quota ancora da raggiungere (fino alla proiezione) */}
+            {hasForecast && (
+              <rect
+                x={b.x}
+                y={b.remainingY}
+                width={b.w}
+                height={b.remainingH}
+                rx={3}
+                fill={forecastColor}
+                fillOpacity={0.85}
+                className="bar-column-chart-forecast"
+              >
+                <title>
+                  {`${b.label}: ancora € ${b.remaining.toFixed(2)} per arrivare a € ${b.forecast.toFixed(2)} (media giorni aperti)`}
+                </title>
+              </rect>
+            )}
+            {/* Arrotondamento basso sul verde quando c'è lo stack */}
+            {hasForecast && b.h > 0 && (
+              <rect
+                x={b.x}
+                y={b.y + Math.max(0, b.h - 3)}
+                width={b.w}
+                height={Math.min(3, b.h)}
+                fill={barColor}
+                fillOpacity={1}
+              />
+            )}
+            {showActualLabel && (
               <text
                 x={b.x + b.w / 2}
-                y={labelY}
+                y={b.y + b.h / 2 + 4}
                 textAnchor="middle"
-                className={valueClass}
+                className="bar-column-chart-value bar-column-chart-value--inside bar-column-chart-value--actual"
                 fontSize={compact ? fs.compact : fs.value}
               >
-                {label}
+                {formatBarValue(b.value)}
+              </text>
+            )}
+            {showTopLabel && (
+              <text
+                x={b.x + b.w / 2}
+                y={topLabelY}
+                textAnchor="middle"
+                className={topValueClass}
+                fontSize={compact ? fs.compact : fs.value}
+              >
+                {formatBarValue(hasForecast ? b.forecast : b.value)}
               </text>
             )}
             {(series.length <= maxXLabels
