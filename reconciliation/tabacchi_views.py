@@ -334,17 +334,33 @@ def _crea_riga_manuale(preordine, scheda, unita):
         return None, motivo or 'Articolo non ordinabile.'
     esistente = preordine.righe.filter(aams=dati['aams']).first()
     if esistente:
+        # Solo alza/imposta le conf.: non azzerare vendite/giacenza già lette da TabaUno
+        # (es. solido in «Altri articoli» con scorta ok, riaggiunto a mano per ordinarlo).
         esistente.unita = dati['unita']
-        esistente.unita_proposte = 0
         esistente.corretto_a_mano = True
-        esistente.importo = dati['importo']
-        esistente.media = Decimal('0')
-        esistente.giacenza = Decimal('0')
-        esistente.settimane = [0, 0, 0, 0]
-        esistente.data_fine = None
+        pacchetti = int(esistente.unita) * int(esistente.pacchetti_per_unita or 1)
+        esistente.importo = _money(pacchetti * _decimal(esistente.prezzo))
         esistente.save()
         _salva_totali(preordine)
         return esistente, None
+    # Nuova riga: se la lettura ha già stats per questo AAMS, riusale (non zeri).
+    giacenza = dati['giacenza']
+    media = dati['media']
+    settimane = dati.get('settimane') or [0, 0, 0, 0]
+    calc_righe, _ = calcola_righe(
+        _payload_preordine(preordine),
+        timezone.localdate(),
+        giorni_copertura=preordine.giorni_copertura,
+        data_consegna=preordine.data_consegna,
+        scorta_pct=preordine.scorta_pct,
+    )
+    match = next((r for r in calc_righe if r.get('aams') == dati['aams']), None)
+    if match:
+        giacenza = match.get('giacenza', giacenza)
+        media = match.get('media', media)
+        settimane = match.get('settimane') or settimane
+    elif _decimal(scheda.get('giacenza') or 0) > 0:
+        giacenza = _decimal(scheda.get('giacenza'))
     riga = TabacchiPreordineRiga.objects.create(
         preordine=preordine,
         aams=dati['aams'],
@@ -353,9 +369,9 @@ def _crea_riga_manuale(preordine, scheda, unita):
         prezzo=dati['prezzo'],
         pacchetti_per_unita=dati['pacchetti_per_unita'],
         kg_per_unita=dati['kg_per_unita'],
-        giacenza=dati['giacenza'],
-        media=dati['media'],
-        settimane=dati.get('settimane') or [0, 0, 0, 0],
+        giacenza=giacenza,
+        media=media,
+        settimane=settimane,
         data_fine=None,
         unita_proposte=0,
         unita=dati['unita'],

@@ -417,6 +417,72 @@ class ExtractTabacchiTests(unittest.TestCase):
         self.assertEqual(by_aams['K0011']['vendite_giornaliere'], {'2026-11-16': 8.0})
         self.assertEqual(by_aams['K0011']['giacenza'], 24.0)
 
+    def test_corto_solido_vince_su_id_dispositivo_11(self):
+        """Se un altro dispositivo ha ID=11, le vendite su «11» restano a K0011."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        tabauno = root / 'TabaUno.db'
+        storico = root / 'TabaUnoStorico.db'
+        magx = root / 'Db_MagX.db'
+        ordine_tab = root / 'OrdineTab.db'
+        _db(tabauno, """
+            CREATE TABLE tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (11, 'DL015', 'CAP ROSE', 'SIGARETTE ELETTRONICHE', 15, 1, 1, 3),
+                (87, 'K0011', '11 - LEVIA STRAWBERRY',
+                 'PRODOTTI SENZA COMBUSTIONE - SOLIDI DIVERSI DA TABACCO', 5.5, 1, 10, 24),
+            ]),
+        ])
+        _db(ordine_tab, """
+            CREATE TABLE Tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (1, 'K0011', '11 - LEVIA STRAWBERRY',
+                 'PRODOTTI SENZA COMBUSTIONE - SOLIDI DIVERSI DA TABACCO', 5.5, 1, 10, 0),
+                (2, 'K0099', '99 - FANTOMA CATALOGO',
+                 'PRODOTTI SENZA COMBUSTIONE - SOLIDI DIVERSI DA TABACCO', 5.5, 1, 10, 0),
+            ]),
+        ])
+        _db(storico, """
+            CREATE TABLE StoricoCassa (
+                Data TEXT, CodiceSettore TEXT, IdArticolo TEXT, Qta REAL
+            );
+        """, [
+            ('INSERT INTO StoricoCassa VALUES (?, ?, ?, ?)', [
+                ('2026-11-16', '20', '11', 11),
+                # 99 non è in negozio: non deve diventare K0099 da settore a caso
+                ('2026-11-16', '05', '99', 50),
+            ]),
+        ])
+        _db(magx, """
+            CREATE TABLE Tabacchi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+            CREATE TABLE Dispositivi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+        """, [])
+        payload = extract_tabacchi_data(
+            tabauno, storico, magx, '2026-11-17', ordine_tab_db=str(ordine_tab),
+        )
+        by_aams = {art['aams']: art for art in payload['articoli']}
+        self.assertIn('K0011', by_aams)
+        self.assertEqual(by_aams['K0011']['vendite_giornaliere']['2026-11-16'], 11.0)
+        self.assertNotIn('K0099', by_aams)
+        self.assertNotIn('DL015', by_aams)  # ID 11 non ruba le vendite
+
 
 if __name__ == '__main__':
     unittest.main()

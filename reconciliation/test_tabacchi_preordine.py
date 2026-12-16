@@ -525,6 +525,60 @@ class TabacchiApiTests(TestCase):
         )
         self.assertEqual(rifiuto.status_code, 409)
 
+    def test_aggiungi_manuale_su_riga_esistente_non_azzera_stats(self):
+        """Riaggiungere un articolo già in «Altri» non deve azzerare media/giacenza/settimane."""
+        lettura = self._lettura_pronta()
+        creato = self.client.post(
+            f'/api/tabacchi/preordini/da-richiesta/{lettura.id}/',
+            data='{"giorni_copertura":7,"data_consegna":"2026-11-23"}',
+            content_type='application/json',
+        )
+        preordine_id = creato.json()['preordine']['id']
+        from reconciliation.models import TabacchiPreordineRiga
+        riga = TabacchiPreordineRiga.objects.filter(
+            preordine_id=preordine_id, aams='K0011',
+        ).first()
+        if riga is None:
+            TabacchiPreordineRiga.objects.create(
+                preordine_id=preordine_id,
+                aams='K0011',
+                descrizione='11 - LEVIA STRAWBERRY',
+                famiglia='Solidi',
+                prezzo=5.5,
+                pacchetti_per_unita=10,
+                kg_per_unita=0,
+                giacenza=24,
+                media=1.5,
+                settimane=[11, 6, 15, 11],
+                unita_proposte=0,
+                unita=0,
+                corretto_a_mano=False,
+                importo=0,
+            )
+        else:
+            riga.giacenza = 24
+            riga.media = 1.5
+            riga.settimane = [11, 6, 15, 11]
+            riga.unita = 0
+            riga.unita_proposte = 0
+            riga.corretto_a_mano = False
+            riga.save()
+
+        aggiungi = self.client.post(
+            f'/api/tabacchi/preordini/{preordine_id}/righe/',
+            data='{"aams":"K0011","unita":1}',
+            content_type='application/json',
+        )
+        self.assertEqual(aggiungi.status_code, 200)
+        aggiornata = next(
+            r for r in aggiungi.json()['preordine']['righe'] if r['aams'] == 'K0011'
+        )
+        self.assertEqual(aggiornata['unita'], 1)
+        self.assertTrue(aggiornata['corretto_a_mano'])
+        self.assertEqual(aggiornata['giacenza'], 24.0)
+        self.assertEqual(aggiornata['media'], 1.5)
+        self.assertEqual(aggiornata['settimane'], [11, 6, 15, 11])
+
     def test_deposita_tabauno_accoda_e_agente_scarica(self):
         import hashlib
 

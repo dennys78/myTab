@@ -207,10 +207,17 @@ def _forme_corte_dispositivo(code: str) -> list[str]:
     return forms
 
 
-def _indice_logista_corto(dispositivi: dict) -> dict:
+def _is_solido(info: dict) -> bool:
+    cat = _text(info.get('categoria')).upper()
+    return 'SOLIDI' in cat
+
+
+def _indice_logista_corto(dispositivi: dict, *, solo_solidi=False) -> dict:
     """Mappa codice corto (11) → codice Logista (K0011) da anagrafica K* e descrizione."""
     index = {}
     for aams, info in (dispositivi or {}).items():
+        if solo_solidi and not _is_solido(info) and not _codice_logista_k(aams):
+            continue
         code = _text(aams)
         if not code:
             continue
@@ -223,6 +230,40 @@ def _indice_logista_corto(dispositivi: dict) -> dict:
         match = _DESC_CODICE_CORTO.match(desc)
         if match:
             index.setdefault(match.group(1), target)
+    return index
+
+
+def _logista_index_negozio(dispositivi: dict, disponibili: dict) -> dict:
+    """Corto→K solo per solidi presenti in negozio (non tutto il catalogo OrdineTab).
+
+    OrdineTab arricchisce solo quando il negozio ha già IdArticolo numerico o
+    descrizione «11 - …» da collegare a un K* del catalogo.
+    """
+    index = _indice_logista_corto(dispositivi, solo_solidi=True)
+    # Completa con K* OrdineTab se il negozio ha il progressivo corto senza la K.
+    catalog_k = _indice_logista_corto(
+        {
+            aams: info for aams, info in (disponibili or {}).items()
+            if info.get('tipo') == 'dispositivo' or _codice_logista_k(aams)
+        },
+        solo_solidi=True,
+    )
+    for aams, info in (dispositivi or {}).items():
+        code = _text(aams)
+        shorts = []
+        if code.isdigit():
+            shorts.append(code)
+            shorts.append(code.lstrip('0') or '0')
+        desc = _text(info.get('descrizione'))
+        match = _DESC_CODICE_CORTO.match(desc)
+        if match:
+            shorts.append(match.group(1))
+        for short in shorts:
+            if short in index:
+                continue
+            target = catalog_k.get(short)
+            if target:
+                index[short] = target
     return index
 
 
@@ -252,6 +293,8 @@ def _rekey_dispositivi_logista(dispositivi: dict, logista_index: dict) -> dict:
             continue
         if _num(row.get('giacenza')) > _num(existing.get('giacenza')):
             existing['giacenza'] = row['giacenza']
+        if int(row.get('pacstecca') or 0) > 0 and int(existing.get('pacstecca') or 0) <= 0:
+            existing['pacstecca'] = row['pacstecca']
         if row.get('_id') is not None and (
             existing.get('_id') is None or int(row['_id']) >= int(existing.get('_id') or 0)
         ):
@@ -266,24 +309,19 @@ def _rekey_dispositivi_logista(dispositivi: dict, logista_index: dict) -> dict:
     return out
 
 
-def _dispositivo_aliases(dispositivi: dict, logista_index: dict | None = None) -> dict:
-    """Mappa ID interno / barcode / codice corto → codice Logista (IdArticolo).
+def _dispositivo_aliases(dispositivi: dict, logista_index: dict | None = None) -> tuple[dict, set]:
+    """Mappa ID / barcode / corto solidi → codice Logista.
 
-    In StoricoCassa e MagX i dispositivi spesso compaiono con l'ID riga numerico
-    (es. 42) invece del codice Logista (es. V0PYU). I solidi LEVIA usano spesso
-    il progressivo corto (11) mentre OrdineTab espone K0011.
+    Ritorna (aliases, strong_keys). ``strong_keys`` sono chiavi cassa affidabili
+    (codice esatto, ID riga, barcode): solo queste abilitano settori ≠ 01/20.
+    I progressivi corti K* (11→K0011) entrano negli aliases ma non in strong_keys,
+    e vincono sull'ID riga se entrambi pretendono lo stesso numero (evita che
+    Dispositivi.ID=11 rubi le vendite di LEVIA K0011).
     """
     aliases = {}
+    strong_keys = set()
     logista_index = logista_index or {}
-
-    def _set(key, code):
-        key = _text(key)
-        if not key:
-            return
-        existing = aliases.get(key)
-        if existing is None:
-            aliases[key] = code
-        # Non sovrascrivere un mapping già diverso (ambiguo).
+    short_prefer = dict(logista_index)
 
     for aams, info in (dispositivi or {}).items():
         code = _text(aams)
@@ -291,28 +329,52 @@ def _dispositivo_aliases(dispositivi: dict, logista_index: dict | None = None) -
             continue
         aliases[code] = code
         aliases[code.upper()] = code
-        row_id = info.get('_id')
-        if row_id is not None:
-            # ID riga: prioritario sulle forme corte (come in cassa).
-            aliases[str(int(row_id))] = code
+        strong_keys.add(code)
+        strong_keys.add(code.upper())
+        logista = _codice_logista_k(code)
+        if logista:
+            aliases[logista] = code
+            aliases[logista.upper()] = code
+            strong_keys.add(logista)
+            for short in _forme_corte_dispositivo(code):
+                short_prefer.setdefault(short, code)
+        desc = _text(info.get('descrizione'))
+        match = _DESC_CODICE_CORTO.match(desc)
+        if match and (logista or _is_solido(info)):
+            short_prefer.setdefault(match.group(1), code)
         barcode = _text(info.get('_barcode'))
         if barcode:
             aliases[barcode] = code
             aliases[barcode.upper()] = code
-        for short in _forme_corte_dispositivo(code):
-            _set(short, code)
-        desc = _text(info.get('descrizione'))
-        match = _DESC_CODICE_CORTO.match(desc)
-        if match:
-            _set(match.group(1), code)
+            strong_keys.add(barcode)
+            strong_keys.add(barcode.upper())
 
-    for short, code in logista_index.items():
-        _set(short, code)
-        logista = _codice_logista_k(code)
-        if logista:
-            aliases[logista] = logista
-            aliases[logista.upper()] = logista
-    return aliases
+    # Corti solidi (11→K0011): prima degli ID riga; strong se il solido è in negozio.
+    for short, code in short_prefer.items():
+        short = _text(short)
+        if not short:
+            continue
+        existing = aliases.get(short)
+        if existing is None or existing == code:
+            aliases[short] = code
+            # Abilita settori ≠ 20 solo per corti di solidi negozio (non catalogo fantasma).
+            if code in (dispositivi or {}):
+                strong_keys.add(short)
+
+    # ID riga: solo se il numero non è già un corto solido.
+    for aams, info in (dispositivi or {}).items():
+        code = _text(aams)
+        row_id = info.get('_id')
+        if not code or row_id is None:
+            continue
+        key = str(int(row_id))
+        if key in short_prefer and short_prefer[key] != code:
+            continue
+        if key not in aliases:
+            aliases[key] = code
+            strong_keys.add(key)
+
+    return aliases, strong_keys
 
 
 def _canon_article(raw, aliases: dict) -> str:
@@ -345,9 +407,13 @@ def _remap_keyed_maps(data: dict, aliases: dict) -> dict:
     return out
 
 
-def _read_vendite(storico, settori, start, ultimo, *, device_aliases=None) -> dict:
-    """Vendite tabacchi (01) + dispositivi/solidi (20) e, per i soli codici noti
-    in anagrafica Dispositivi, anche se in cassa usano un altro CodiceSettore.
+def _read_vendite(
+    storico, settori, start, ultimo, *, device_aliases=None, strong_keys=None,
+) -> dict:
+    """Vendite tabacchi (01) + dispositivi/solidi (20).
+
+    Altri settori solo se la chiave cassa è «forte» (codice esatto / ID riga /
+    barcode), non per i soli progressivi corti del catalogo K*.
     """
     sales_table, sales_cols = _require(
         storico, 'StoricoCassa', ('Data', 'IdArticolo', 'Qta', 'CodiceSettore'),
@@ -355,7 +421,7 @@ def _read_vendite(storico, settori, start, ultimo, *, device_aliases=None) -> di
     has_barcode = 'Barcode' in sales_cols
     settori = {_text(s) for s in settori}
     aliases = device_aliases or {}
-    device_codes = set(aliases.values())
+    strong = {_text(k) for k in (strong_keys or set()) if _text(k)}
     vendite = {}
     if has_barcode:
         sql = f'''SELECT Data, IdArticolo, Barcode, CodiceSettore, SUM(Qta)
@@ -379,11 +445,11 @@ def _read_vendite(storico, settori, start, ultimo, *, device_aliases=None) -> di
         if not day or not article or qty <= 0:
             continue
         settore = _text(settore)
-        canon = _canon_article(article, aliases)
-        # 01/20 sempre; altri settori solo se l'articolo è un dispositivo/solido noto
-        # (es. solidi LEVIA a volte non sono sul settore 20).
-        if settore not in settori and canon not in device_codes and article not in aliases:
-            continue
+        barcode_txt = _text(barcode)
+        if settore not in settori:
+            # Es. solidi LEVIA su settore 21: solo con match ID/barcode/codice noto.
+            if article not in strong and barcode_txt not in strong:
+                continue
         vendite.setdefault(article, {})[_iso(day)] = float(
             _num(vendite.get(article, {}).get(_iso(day), 0)) + qty
         )
@@ -443,11 +509,12 @@ def _merge_disponibili(anagrafica: dict, disponibili: dict) -> None:
             anagrafica[aams] = info
             continue
         merged = dict(info)
-        if _num(existing.get('giacenza')) > 0 and _num(merged.get('giacenza')) <= 0:
+        # Stock e confezione: il negozio vince sempre se ha valori utili.
+        if _num(existing.get('giacenza')) > 0:
             merged['giacenza'] = existing['giacenza']
         if existing.get('tipo') == 'dispositivo':
             merged['tipo'] = 'dispositivo'
-            if int(existing.get('pacstecca') or 0) > 0 and int(merged.get('pacstecca') or 0) <= 0:
+            if int(existing.get('pacstecca') or 0) > 0:
                 merged['pacstecca'] = existing['pacstecca']
         if existing.get('_id') is not None:
             merged['_id'] = existing['_id']
@@ -465,18 +532,11 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
     # presenti in anagrafica negozio. Sovrascrive prezzo/minimo se già noti.
     disponibili = _read_anagrafica_disponibili(ordine_tab)
 
-    # Solidi: negozio spesso ha IdArticolo «11», OrdineTab ha «K0011» — unifica.
-    fonti_k = {
-        **dispositivi_raw,
-        **{
-            aams: info for aams, info in (disponibili or {}).items()
-            if info.get('tipo') == 'dispositivo' or _codice_logista_k(aams)
-        },
-    }
-    logista_index = _indice_logista_corto(fonti_k)
+    # Solidi: negozio «11» / «11 - LEVIA…» → K0011 (senza indexare tutto OrdineTab).
+    logista_index = _logista_index_negozio(dispositivi_raw, disponibili)
     dispositivi = _rekey_dispositivi_logista(dispositivi_raw, logista_index)
-    logista_index = _indice_logista_corto({**dispositivi, **fonti_k})
-    aliases = _dispositivo_aliases(dispositivi, logista_index)
+    logista_index = _logista_index_negozio(dispositivi, disponibili)
+    aliases, strong_keys = _dispositivo_aliases(dispositivi, logista_index)
 
     for aams, info in dispositivi.items():
         # I codici dispositivo non devono sovrascrivere i tabacchi AAMS.
@@ -507,6 +567,7 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
                 start,
                 ultimo,
                 device_aliases=aliases,
+                strong_keys=strong_keys,
             ),
             aliases,
         )
