@@ -602,6 +602,10 @@ class TabacchiPreordineRiga(models.Model):
     unita_proposte = models.PositiveIntegerField(default=0)
     unita = models.PositiveIntegerField(default=0)
     corretto_a_mano = models.BooleanField(default=False)
+    non_ordinare = models.BooleanField(
+        default=False,
+        help_text='Se attivo, la proposta automatica resta a 0; l\'operatore ordina solo a mano.',
+    )
     importo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:

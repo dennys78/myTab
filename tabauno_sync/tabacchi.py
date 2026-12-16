@@ -549,17 +549,21 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
     ultimo_raw = storico.execute(f'SELECT MAX(Data) FROM "{sales_table}"').fetchone()[0]
     ultimo = _day(ultimo_raw)
     aperture = []
-    for (raw,) in storico.execute(f'SELECT DISTINCT Data FROM "{sales_table}"'):
-        day = _day(raw)
-        if day:
-            aperture.append(day)
-    aperture.sort()
-
     vendite = {}
     giacenze = {}
     if ultimo is not None:
         start = ultimo - timedelta(days=WINDOW_DAYS - 1)
         stock_start = ultimo - timedelta(days=WINDOW_DAYS)
+        # Solo giorni di apertura nelle ultime 4 settimane (non tutto lo storico).
+        for (raw,) in storico.execute(
+            f'''SELECT DISTINCT Data FROM "{sales_table}"
+                WHERE Data >= ? AND Data <= ?''',
+            (_iso(start), _iso(ultimo)),
+        ):
+            day = _day(raw)
+            if day:
+                aperture.append(day)
+        aperture.sort()
         vendite = _remap_keyed_maps(
             _read_vendite(
                 storico,

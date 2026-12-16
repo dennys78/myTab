@@ -37,6 +37,7 @@ from .tabacchi_preordine import (
     _iso,
     _kg,
     _money,
+    aams_non_ordinare_da_testo,
     calcola_righe,
     anagrafica_completa_in_payload,
     cerca_anagrafica,
@@ -53,6 +54,8 @@ from .tabacchi_preordine import (
     totali_ordine,
     urgenza_data_fine,
 )
+
+SETTING_NON_ORDINARE = 'tabacchi_aams_non_ordinare'
 from .tabauno_portal import agent_is_online, expire_requests
 from .views import require_auth
 
@@ -127,11 +130,40 @@ def _distanza(preordine):
     return giorni_alla_consegna(timezone.localdate(), ultimo, preordine.data_consegna)
 
 
+def _aams_non_ordinare(company) -> set:
+    setting = AppSetting.objects.filter(company=company, key=SETTING_NON_ORDINARE).first()
+    return set(aams_non_ordinare_da_testo(setting.value if setting else None))
+
+
+def _salva_aams_non_ordinare(company, codici) -> None:
+    import json
+    puliti = sorted({str(c).strip() for c in codici if str(c).strip()})
+    AppSetting.objects.update_or_create(
+        company=company,
+        key=SETTING_NON_ORDINARE,
+        defaults={'value': json.dumps(puliti)},
+    )
+
+
+def _set_non_ordinare(company, aams, attivo: bool) -> None:
+    attuale = _aams_non_ordinare(company)
+    code = str(aams or '').strip()
+    if not code:
+        return
+    if attivo:
+        attuale.add(code)
+    else:
+        attuale.discard(code)
+        # Togli anche eventuali varianti solo-cifre già normalizzate in lista.
+        attuale = {c for c in attuale if c != code}
+    _salva_aams_non_ordinare(company, attuale)
+
+
 def _applica_proposta(riga, giorni, distanza, scorta_pct=DEFAULT_SCORTA_PCT, unita_forzate=None, toccata=False):
     proposta = proposta_unita(
         riga.media, riga.giacenza, riga.pacchetti_per_unita, giorni, distanza, scorta_pct,
     )
-    proposti = proposta['unita']
+    proposti = 0 if getattr(riga, 'non_ordinare', False) else proposta['unita']
     riga.unita_proposte = proposti
     if toccata:
         riga.unita = max(0, int(unita_forzate))
@@ -191,6 +223,7 @@ def _riga_json(riga, distanza, giorni, inizio, scorta_pct=DEFAULT_SCORTA_PCT, da
         'kg': numero_json(int(riga.unita) * _decimal(riga.kg_per_unita), 3),
         'importo': numero_json(riga.importo),
         'corretto_a_mano': riga.corretto_a_mano,
+        'non_ordinare': bool(getattr(riga, 'non_ordinare', False)),
         'giorni_alla_consegna': distanza,
         'giacenza_dopo_consegna': numero_json(proiezione['giacenza_dopo_consegna'], 1),
         'residuo_copertura': numero_json(proiezione['residuo_copertura'], 1),
@@ -250,6 +283,7 @@ def _crea_righe(preordine, dati):
         giorni_copertura=preordine.giorni_copertura,
         data_consegna=preordine.data_consegna,
         scorta_pct=getattr(preordine, 'scorta_pct', DEFAULT_SCORTA_PCT),
+        aams_non_ordinare=_aams_non_ordinare(preordine.company),
     )
     TabacchiPreordineRiga.objects.bulk_create([
         TabacchiPreordineRiga(
@@ -266,6 +300,7 @@ def _crea_righe(preordine, dati):
             data_fine=parse_date(riga['data_fine']) if riga.get('data_fine') else None,
             unita_proposte=riga['unita_proposte'],
             unita=riga['unita'],
+            non_ordinare=bool(riga.get('non_ordinare')),
             importo=riga['importo'],
         )
         for riga in calcolate
@@ -353,6 +388,7 @@ def _crea_riga_manuale(preordine, scheda, unita):
         giorni_copertura=preordine.giorni_copertura,
         data_consegna=preordine.data_consegna,
         scorta_pct=preordine.scorta_pct,
+        aams_non_ordinare=_aams_non_ordinare(preordine.company),
     )
     match = next((r for r in calc_righe if r.get('aams') == dati['aams']), None)
     if match:
@@ -361,6 +397,7 @@ def _crea_riga_manuale(preordine, scheda, unita):
         settimane = match.get('settimane') or settimane
     elif _decimal(scheda.get('giacenza') or 0) > 0:
         giacenza = _decimal(scheda.get('giacenza'))
+    non_ord = dati['aams'] in _aams_non_ordinare(preordine.company)
     riga = TabacchiPreordineRiga.objects.create(
         preordine=preordine,
         aams=dati['aams'],
@@ -376,6 +413,7 @@ def _crea_riga_manuale(preordine, scheda, unita):
         unita_proposte=0,
         unita=dati['unita'],
         corretto_a_mano=True,
+        non_ordinare=non_ord,
         importo=dati['importo'],
     )
     _salva_totali(preordine)
@@ -604,13 +642,28 @@ def api_tabacchi_preordine_detail(request, preordine_id):
     inizio = inizio_vendite(timezone.localdate(), ultimo)
     scorta_pct = normalizza_scorta_pct(preordine.scorta_pct)
     inviate = {}
+    non_ordinare_patch = {}
     for item in data.get('righe') or []:
-        if isinstance(item, dict) and item.get('aams') is not None:
+        if not isinstance(item, dict) or item.get('aams') is None:
+            continue
+        aams = str(item['aams'])
+        if 'unita' in item:
             try:
-                inviate[str(item['aams'])] = int(item.get('unita') or 0)
+                inviate[aams] = int(item.get('unita') or 0)
             except (TypeError, ValueError):
                 return JsonResponse({'status': 'error', 'error': 'Quantità non valide.'}, status=400)
+        if 'non_ordinare' in item:
+            non_ordinare_patch[aams] = bool(item.get('non_ordinare'))
     for riga in preordine.righe.all():
+        if riga.aams in non_ordinare_patch:
+            attivo = non_ordinare_patch[riga.aams]
+            riga.non_ordinare = attivo
+            _set_non_ordinare(company, riga.aams, attivo)
+            if attivo and riga.aams not in inviate:
+                # Spunta attiva: togli dall'ordine automatico; quantità esplicita resta se inviata.
+                inviate[riga.aams] = 0
+            elif not attivo and riga.aams not in inviate:
+                riga.corretto_a_mano = False
         proposta = _applica_proposta(
             riga,
             preordine.giorni_copertura,

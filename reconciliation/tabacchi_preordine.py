@@ -271,7 +271,35 @@ def proiezione_dopo_ordine(
     }
 
 
-def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_consegna=None, scorta_pct=DEFAULT_SCORTA_PCT):
+def _vendite_ultime_4_settimane(vendite, ultimo):
+    """Taglia le vendite giornaliere alla finestra di 28 giorni che termina in ``ultimo``."""
+    ultimo = _day(ultimo)
+    if not ultimo:
+        return {}
+    start = ultimo - timedelta(days=27)
+    out = {}
+    for key, value in (vendite or {}).items():
+        day = _day(key)
+        if day is None or day < start or day > ultimo:
+            continue
+        out[_iso(day)] = value
+    return out
+
+
+# Sotto questa soglia (pz in 4 settimane) i dispositivi non vengono auto-proposti:
+# una vendita isolata non deve riempire «Da ordinare».
+MIN_VENDUTO_DISPOSITIVI_4SETT = 2
+
+
+def calcola_righe(
+    dati_agente,
+    oggi,
+    *,
+    giorni_copertura=DEFAULT_COPERURA,
+    data_consegna=None,
+    scorta_pct=DEFAULT_SCORTA_PCT,
+    aams_non_ordinare=None,
+):
     if int(giorni_copertura) not in GIORNI_VALIDI:
         raise ValueError('I giorni di copertura devono essere 5, 7, 10 o 14.')
     scorta_pct = normalizza_scorta_pct(scorta_pct)
@@ -282,7 +310,12 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
     consegna = _day(data_consegna or prossimo_giorno_consegna(oggi))
     distanza = giorni_alla_consegna(oggi, ultimo, consegna)
     inizio = inizio_vendite(oggi, ultimo)
-    aperture = (dati_agente or {}).get('giorni_apertura') or []
+    start_finestra = _day(ultimo) - timedelta(days=27)
+    aperture = [
+        day for day in ((dati_agente or {}).get('giorni_apertura') or [])
+        if start_finestra <= _day(day) <= _day(ultimo)
+    ]
+    blocco = {_aams_chiave(code) for code in (aams_non_ordinare or []) if code}
     righe = []
     scartati = []
     for articolo in (dati_agente or {}).get('articoli') or []:
@@ -297,7 +330,7 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
                 scartati.append({'aams': aams, 'motivo': kg_or_reason})
                 continue
             kg_per_unita = kg_or_reason
-        vendite = articolo.get('vendite_giornaliere') or {}
+        vendite = _vendite_ultime_4_settimane(articolo.get('vendite_giornaliere') or {}, ultimo)
         media, _esclusi = media_riferimento(
             vendite,
             articolo.get('giacenze_fine_giorno') or {},
@@ -309,11 +342,18 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
             media, articolo.get('giacenza'), unita_size, giorni_copertura, distanza, scorta_pct,
         )
         pezzi = proposta['unita']
+        settimane = settimane_vendite(vendite, ultimo)
+        famiglia = famiglia_da_categoria(articolo.get('categoria'))
+        # Dispositivi: solo venduto reale nelle 4 settimane, niente proposte da 1 pezzo isolato.
+        if famiglia == 'Dispositivi' and sum(settimane) < MIN_VENDUTO_DISPOSITIVI_4SETT:
+            pezzi = 0
+        non_ordinare = _aams_chiave(aams) in blocco
+        if non_ordinare:
+            pezzi = 0
         prezzo = _money(articolo.get('prezzo'))
         pacchetti = pezzi * unita_size
         giorni_fine = proposta['giorni_fine']
         data_fine = None if giorni_fine is None else inizio + timedelta(days=giorni_fine)
-        famiglia = famiglia_da_categoria(articolo.get('categoria'))
         urgenza = urgenza_data_fine(giorni_fine, distanza, giorni_copertura)
         proiezione = proiezione_dopo_ordine(
             media,
@@ -334,7 +374,7 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
             'kg_per_unita': kg_per_unita,
             'giacenza': _decimal(articolo.get('giacenza')),
             'media': media,
-            'settimane': settimane_vendite(vendite, ultimo),
+            'settimane': settimane,
             'giorni_fine': giorni_fine,
             'data_fine': _iso(data_fine) if data_fine else None,
             'urgenza': urgenza,
@@ -343,6 +383,7 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
             'pacchetti': pacchetti,
             'kg': _kg(pezzi * kg_per_unita),
             'importo': _money(pacchetti * prezzo),
+            'non_ordinare': non_ordinare,
             'alla_consegna': proposta['alla_consegna'],
             'giorni_alla_consegna': distanza,
             'giacenza_dopo_consegna': proiezione['giacenza_dopo_consegna'],
@@ -352,6 +393,20 @@ def calcola_righe(dati_agente, oggi, *, giorni_copertura=DEFAULT_COPERURA, data_
             'urgenza_copertura': proiezione['urgenza_copertura'],
         })
     return righe, scartati
+
+
+def aams_non_ordinare_da_testo(raw):
+    """Lista AAMS con «non ordinare» da AppSetting JSON."""
+    if raw is None or str(raw).strip() == '':
+        return []
+    import json
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [_text_code(item) for item in parsed if _text_code(item)]
 
 
 def _aams_chiave(value) -> str:

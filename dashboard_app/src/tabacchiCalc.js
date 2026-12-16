@@ -136,7 +136,7 @@ export function ricalcolaRighe(righe, { giorniCopertura, oggi, ultimoChiuso, dat
     const proposta = propostaUnita(
       riga.media, riga.giacenza, riga.pacchetti_per_unita, giorniCopertura, distanza, pct,
     );
-    const proposti = proposta.unita;
+    const proposti = riga.non_ordinare ? 0 : proposta.unita;
     const unita = riga.corretto_a_mano ? Number(riga.unita) : proposti;
     const pacchetti = unita * Number(riga.pacchetti_per_unita || 0);
     const dataFine = proposta.giorniFine == null

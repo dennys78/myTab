@@ -204,6 +204,66 @@ class FormulaTabacchiTests(TestCase):
         self.assertEqual(righe[0]['settimane'][0], 5 * 7)
         self.assertEqual(righe[0]['famiglia'], 'Sigarette')
 
+    def test_dispositivi_poca_vendita_4sett_non_auto_proposti(self):
+        """Una vendita isolata nelle 4 settimane non deve entrare in «Da ordinare»."""
+        ultimo = date(2026, 11, 16)
+        aperture = [(ultimo - timedelta(days=i)).isoformat() for i in range(0, 28)]
+        dati = {
+            'ultimo_giorno_chiuso': ultimo.isoformat(),
+            'giorni_apertura': aperture + ['2025-01-01'],  # fuori finestra: ignorato
+            'articoli': [{
+                'aams': 'DL015',
+                'descrizione': 'CAP ROSE',
+                'categoria': 'SIGARETTE ELETTRONICHE',
+                'tipo': 'dispositivo',
+                'prezzo': 15,
+                'pacstecca': 1,
+                'giacenza': 0,
+                'vendite_giornaliere': {
+                    ultimo.isoformat(): 1,
+                    '2025-06-01': 99,  # fuori dalle 4 settimane
+                },
+                'giacenze_fine_giorno': {},
+            }],
+        }
+        righe, _ = calcola_righe(
+            dati, date(2026, 11, 17), giorni_copertura=7, data_consegna=date(2026, 11, 23),
+        )
+        self.assertEqual(righe[0]['famiglia'], 'Dispositivi')
+        self.assertEqual(righe[0]['settimane'], [1, 0, 0, 0])
+        self.assertEqual(righe[0]['unita'], 0)
+        self.assertEqual(righe[0]['unita_proposte'], 0)
+
+    def test_non_ordinare_azzera_proposta(self):
+        ultimo = date(2026, 11, 16)
+        aperture = [(ultimo - timedelta(days=i)).isoformat() for i in range(0, 21)]
+        vendite = {day: 5 for day in aperture}
+        dati = {
+            'ultimo_giorno_chiuso': ultimo.isoformat(),
+            'giorni_apertura': aperture,
+            'articoli': [{
+                'aams': '201',
+                'descrizione': 'CHESTERFIELD BLUE KS DA 20 A.',
+                'categoria': 'SIGARETTE',
+                'prezzo': 5.8,
+                'prezzo_kg': 290,
+                'minimo_grammi': 200,
+                'giacenza': 20,
+                'vendite_giornaliere': vendite,
+                'giacenze_fine_giorno': {},
+            }],
+        }
+        righe, _ = calcola_righe(
+            dati,
+            date(2026, 11, 17),
+            giorni_copertura=7,
+            data_consegna=date(2026, 11, 23),
+            aams_non_ordinare=['201'],
+        )
+        self.assertTrue(righe[0]['non_ordinare'])
+        self.assertEqual(righe[0]['unita'], 0)
+        self.assertEqual(righe[0]['unita_proposte'], 0)
+
 
 class TabacchiApiTests(TestCase):
     def setUp(self):

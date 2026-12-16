@@ -74,7 +74,8 @@ class ExtractTabacchiTests(unittest.TestCase):
         ])
         payload = extract_tabacchi_data(tabauno, storico, magx, '2026-11-17')
         self.assertEqual(payload['ultimo_giorno_chiuso'], '2026-11-16')
-        self.assertEqual(payload['giorni_apertura'], ['2026-10-01', '2026-11-15', '2026-11-16'])
+        # Solo aperture nelle ultime 4 settimane (2026-10-01 è fuori finestra).
+        self.assertEqual(payload['giorni_apertura'], ['2026-11-15', '2026-11-16'])
         by_aams = {art['aams']: art for art in payload['articoli']}
         self.assertEqual(set(by_aams), {'201', 'K0011', 'V0PYU'})
         art = by_aams['201']
