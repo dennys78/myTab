@@ -66,6 +66,9 @@ STEP_VERSAMENTO_AMOUNT = 'awaiting_versamento_amount'
 STEP_VERSAMENTO_DATE = 'awaiting_versamento_date'
 STEP_SPICCI_AMOUNT = 'awaiting_spicci_amount'
 
+# Attende la fine di un album / burst di foto prima di chiedere il POS (un solo messaggio).
+PHOTO_BATCH_DEBOUNCE_SEC = 2.0
+
 SALDO_QUERY_RE = re.compile(r'(?i)^saldo(?:\s+cassa)?\s*$')
 
 DATE_TODAY_ALIASES = {
@@ -89,6 +92,9 @@ def _initial_session():
         'photos': [],
         'step': STEP_AWAITING_PHOTOS,
         'pag_pos_reale': None,
+        'pos_prompt_sent': False,
+        'pos_prompt_token': 0,
+        'pos_prompt_task': None,
     }
 
 
@@ -108,39 +114,33 @@ def _is_valid_photo_count(mode, count):
     return is_valid_two_mode_file_count(count)
 
 
-def _photo_guidance(mode, count, max_files):
-    """Messaggio dopo ogni foto: criterio allineato all'acquisizione web."""
+def _photo_docs_hint(mode):
     if mode == AI_ACQUISITION_MODE_FIVE:
-        docs = (
+        return (
             'riepilogo cassa (+ eventuale 2ª pagina), Contabile Lottomatica, '
             'Premi Gratta, Borderò Sisal; 6ª opzionale = Mooney'
         )
-        need = 'Servono 5 foto (standard) oppure 6 con Mooney.'
-    else:
-        docs = (
-            'foglio cassa, Mooney, LIS, Contabile Lotto, Premi Gratta, Sisal'
-        )
-        need = 'Puoi inviare da 1 a 7 foto (foglio e/o report).'
+    return 'foglio cassa, Mooney, LIS, Contabile Lotto, Premi Gratta, Sisal'
 
+
+def _pos_ask_message(mode, count, max_files):
+    """Unico messaggio dopo il caricamento foto: chiede il totale POS."""
+    docs = _photo_docs_hint(mode)
     lines = [
-        f'Foto {count}/{max_files} ricevuta.',
-        f'Documenti accettati (in qualsiasi ordine): {docs}.',
-        need,
+        f'Ricevute {count} foto (max {max_files}).',
+        f'Documenti: {docs} (ordine libero).',
     ]
-    if count >= max_files:
-        lines.append('Limite raggiunto. Scrivi ora il totale POS reale (es. 1240,00).')
-    elif mode == AI_ACQUISITION_MODE_FIVE and count < 5:
-        lines.append(
-            f'Ancora {5 - count} foto minime, poi scrivi il totale POS reale '
-            '(oppure continua fino a 6).'
-        )
+    if mode == AI_ACQUISITION_MODE_FIVE and count < 5:
+        lines.append(f'Ne servono almeno 5 (ora {count}). Invia le foto mancanti.')
     else:
-        lines.append(
-            'Puoi inviare altre foto, oppure quando hai finito scrivi il totale POS reale '
-            '(es. 1240,00).'
-        )
+        lines.append('Inserisci totale POS reale (es. 1240,00).')
     lines.append('/annulla per ricominciare.')
     return '\n'.join(lines)
+
+
+def _photo_guidance(mode, count, max_files):
+    """Messaggio di contesto (es. se l'utente scrive testo prima del POS)."""
+    return _pos_ask_message(mode, count, max_files)
 
 
 def _photo_count_error(mode, count):
@@ -157,7 +157,17 @@ def _photo_count_error(mode, count):
     )
 
 
+def _cancel_pos_prompt_task(session):
+    task = (session or {}).get('pos_prompt_task')
+    if task is not None and not task.done():
+        task.cancel()
+    if session is not None:
+        session['pos_prompt_task'] = None
+
+
 def _reset(context):
+    session = context.user_data.get('draft_session')
+    _cancel_pos_prompt_task(session)
     context.user_data['draft_session'] = _initial_session()
     context.user_data.pop('versamento_session', None)
     context.user_data.pop('spicci_session', None)
@@ -669,14 +679,76 @@ async def _reject_photo_during_other_flow(update, context):
     return False
 
 
+async def _flush_pos_prompt(context, chat_id, prompt_token):
+    """Dopo il debounce: un solo messaggio con richiesta POS (fine album/burst)."""
+    try:
+        await asyncio.sleep(PHOTO_BATCH_DEBOUNCE_SEC)
+    except asyncio.CancelledError:
+        return
+
+    session = context.user_data.get('draft_session')
+    if not session or session.get('pos_prompt_token') != prompt_token:
+        return
+    if session.get('pos_prompt_sent'):
+        return
+    if session.get('step') == STEP_AWAITING_SCASSETTO:
+        return
+
+    photos = session.get('photos') or []
+    if not photos:
+        return
+
+    company = context.application.bot_data.get('company')
+    limits = await sync_to_async(_acquisition_limits_sync)(company)
+    count = len(photos)
+    session['pos_prompt_task'] = None
+
+    # Protocollo 5/6: aspetta il minimo senza ripetere messaggi a ogni foto
+    if limits['mode'] == AI_ACQUISITION_MODE_FIVE and count < 5:
+        if not session.get('incomplete_prompt_sent'):
+            session['incomplete_prompt_sent'] = True
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=(
+                    f'Ricevute {count} foto. Ne servono 5 (o 6 con Mooney).\n'
+                    'Continua a inviare le altre: ti chiederò il POS a fine caricamento.\n'
+                    '/annulla per ricominciare.'
+                ),
+            )
+        return
+
+    session['pos_prompt_sent'] = True
+    session['step'] = STEP_AWAITING_POS
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=_pos_ask_message(limits['mode'], count, limits['max']),
+    )
+
+
+def _schedule_pos_prompt(context, chat_id):
+    """Riavvia il timer: le foto di un album non generano messaggi intermedi."""
+    session = context.user_data.setdefault('draft_session', _initial_session())
+    if session.get('pos_prompt_sent') or session.get('step') == STEP_AWAITING_SCASSETTO:
+        return
+    _cancel_pos_prompt_task(session)
+    token = int(session.get('pos_prompt_token') or 0) + 1
+    session['pos_prompt_token'] = token
+    session['pos_prompt_task'] = asyncio.create_task(
+        _flush_pos_prompt(context, chat_id, token)
+    )
+
+
 async def _append_closure_photo(update, context, image_bytes):
     session = context.user_data.setdefault('draft_session', _initial_session())
 
     if session.get('step') == STEP_AWAITING_SCASSETTO:
-        await update.message.reply_text(
-            "Hai già inserito il totale POS.\n\n"
-            "Inserisci l'importo scassettato oppure usa /annulla per ricominciare."
-        )
+        # Un solo avviso se qualcuno manda altre foto dopo il POS
+        if not session.get('scassetto_photo_warned'):
+            session['scassetto_photo_warned'] = True
+            await update.message.reply_text(
+                "Hai già inserito il totale POS.\n\n"
+                "Inserisci l'importo scassettato oppure usa /annulla per ricominciare."
+            )
         return
 
     company = context.application.bot_data.get('company')
@@ -685,20 +757,19 @@ async def _append_closure_photo(update, context, image_bytes):
     count = len(session.get('photos') or [])
 
     if count >= max_files:
+        # Silenzioso se il POS è già stato chiesto; altrimenti schedula un unico messaggio
         session['step'] = STEP_AWAITING_POS
-        await update.message.reply_text(
-            f"Hai già {max_files} foto (massimo per questo protocollo).\n\n"
-            "Scrivi il totale POS reale (es. 1240,00), oppure /annulla."
-        )
+        if not session.get('pos_prompt_sent'):
+            _schedule_pos_prompt(context, update.effective_chat.id)
         return
 
     session['photos'].append(image_bytes)
     count = len(session['photos'])
     session['step'] = STEP_AWAITING_POS if count >= limits['min'] else STEP_AWAITING_PHOTOS
 
-    await update.message.reply_text(
-        _photo_guidance(limits['mode'], count, max_files)
-    )
+    # Nessuna risposta per foto: un solo messaggio POS a fine burst/album
+    if not session.get('pos_prompt_sent'):
+        _schedule_pos_prompt(context, update.effective_chat.id)
 
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
