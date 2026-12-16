@@ -164,8 +164,11 @@ class ExtractTabacchiTests(unittest.TestCase):
         # OrdineTab sovrascrive la scheda negozio per i comuni.
         self.assertEqual(ana['201']['descrizione'], 'CHESTERFIELD BLUE KS LOGISTA')
 
-    def test_vendite_dispositivi_con_id_numerico_si_agganciano_al_codice_logista(self):
-        """StoricoCassa/MagX usano spesso l'ID riga (es. 42) invece di V0PYU."""
+    def test_dispositivi_classici_su_codice_logista_non_su_id(self):
+        """Dispositivi non-solidi: in cassa conta il codice Logista (criterio originale).
+
+        Il remap ID→codice resta solo per i solidi; altrimenti l'ordine si gonfia.
+        """
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -207,8 +210,10 @@ class ExtractTabacchiTests(unittest.TestCase):
             );
         """, [
             ('INSERT INTO StoricoCassa VALUES (?, ?, ?, ?)', [
-                ('2026-11-16', '20', '42', 3),
-                ('2026-11-15', '20', '42', 2),
+                # Solo il codice Logista conta per i dispositivi classici
+                ('2026-11-16', '20', 'V0PYU', 3),
+                ('2026-11-15', '20', 'V0PYU', 2),
+                ('2026-11-16', '20', '42', 9),  # ID riga: ignorato (non solido)
             ]),
         ])
         _db(magx, """
@@ -216,8 +221,8 @@ class ExtractTabacchiTests(unittest.TestCase):
             CREATE TABLE Dispositivi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
         """, [
             ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?)', [
-                (1, '2026-11-15', '42', 10),
-                (2, '2026-11-16', '42', 7),
+                (1, '2026-11-15', 'V0PYU', 10),
+                (2, '2026-11-16', 'V0PYU', 7),
             ]),
         ])
         payload = extract_tabacchi_data(
@@ -230,7 +235,6 @@ class ExtractTabacchiTests(unittest.TestCase):
         self.assertEqual(art['tipo'], 'dispositivo')
         self.assertEqual(art['vendite_giornaliere'], {'2026-11-15': 2.0, '2026-11-16': 3.0})
         self.assertEqual(art['giacenze_fine_giorno']['2026-11-16'], 7.0)
-        # Stock negozio preservato (OrdineTab aveva 0).
         self.assertEqual(art['giacenza'], 12.0)
         ana = {row['aams']: row for row in payload['anagrafica']}
         self.assertEqual(ana['V0PYU']['giacenza'], 12.0)

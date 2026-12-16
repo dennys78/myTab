@@ -361,11 +361,14 @@ def _dispositivo_aliases(dispositivi: dict, logista_index: dict | None = None) -
             if code in (dispositivi or {}):
                 strong_keys.add(short)
 
-    # ID riga: solo se il numero non è già un corto solido.
+    # ID riga: solo solidi (LEVIA/K*). I dispositivi «classici» restano sul codice
+    # Logista / barcode in cassa — come il criterio originale, senza gonfiare l'ordine.
     for aams, info in (dispositivi or {}).items():
         code = _text(aams)
         row_id = info.get('_id')
         if not code or row_id is None:
+            continue
+        if not (_is_solido(info) or _codice_logista_k(code)):
             continue
         key = str(int(row_id))
         if key in short_prefer and short_prefer[key] != code:

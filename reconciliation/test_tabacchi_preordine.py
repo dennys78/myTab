@@ -204,24 +204,24 @@ class FormulaTabacchiTests(TestCase):
         self.assertEqual(righe[0]['settimane'][0], 5 * 7)
         self.assertEqual(righe[0]['famiglia'], 'Sigarette')
 
-    def test_dispositivi_poca_vendita_4sett_non_auto_proposti(self):
-        """Una vendita isolata nelle 4 settimane non deve entrare in «Da ordinare»."""
+    def test_vendite_fuori_4_settimane_ignorate_in_media(self):
+        """Anche per i dispositivi la media usa solo le ultime 4 settimane."""
         ultimo = date(2026, 11, 16)
         aperture = [(ultimo - timedelta(days=i)).isoformat() for i in range(0, 28)]
         dati = {
             'ultimo_giorno_chiuso': ultimo.isoformat(),
-            'giorni_apertura': aperture + ['2025-01-01'],  # fuori finestra: ignorato
+            'giorni_apertura': aperture,
             'articoli': [{
-                'aams': 'DL015',
-                'descrizione': 'CAP ROSE',
+                'aams': 'V0PYU',
+                'descrizione': 'VEEV ONE',
                 'categoria': 'SIGARETTE ELETTRONICHE',
                 'tipo': 'dispositivo',
-                'prezzo': 15,
-                'pacstecca': 1,
-                'giacenza': 0,
+                'prezzo': 8.9,
+                'pacstecca': 5,
+                'giacenza': 10,
                 'vendite_giornaliere': {
-                    ultimo.isoformat(): 1,
-                    '2025-06-01': 99,  # fuori dalle 4 settimane
+                    ultimo.isoformat(): 5,
+                    '2025-01-01': 1000,
                 },
                 'giacenze_fine_giorno': {},
             }],
@@ -229,10 +229,8 @@ class FormulaTabacchiTests(TestCase):
         righe, _ = calcola_righe(
             dati, date(2026, 11, 17), giorni_copertura=7, data_consegna=date(2026, 11, 23),
         )
-        self.assertEqual(righe[0]['famiglia'], 'Dispositivi')
-        self.assertEqual(righe[0]['settimane'], [1, 0, 0, 0])
-        self.assertEqual(righe[0]['unita'], 0)
-        self.assertEqual(righe[0]['unita_proposte'], 0)
+        self.assertEqual(righe[0]['settimane'][0], 5)
+        self.assertEqual(sum(righe[0]['settimane']), 5)
 
     def test_non_ordinare_azzera_proposta(self):
         ultimo = date(2026, 11, 16)

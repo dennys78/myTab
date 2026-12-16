@@ -286,11 +286,6 @@ def _vendite_ultime_4_settimane(vendite, ultimo):
     return out
 
 
-# Sotto questa soglia (pz in 4 settimane) i dispositivi non vengono auto-proposti:
-# una vendita isolata non deve riempire «Da ordinare».
-MIN_VENDUTO_DISPOSITIVI_4SETT = 2
-
-
 def calcola_righe(
     dati_agente,
     oggi,
@@ -338,15 +333,13 @@ def calcola_righe(
             ultimo,
             unita_size,
         )
+        famiglia = famiglia_da_categoria(articolo.get('categoria'))
+        settimane = settimane_vendite(vendite, ultimo)
+        # Stesso criterio di proposta di tabacchi/solidi (come all'origine).
         proposta = proposta_unita(
             media, articolo.get('giacenza'), unita_size, giorni_copertura, distanza, scorta_pct,
         )
         pezzi = proposta['unita']
-        settimane = settimane_vendite(vendite, ultimo)
-        famiglia = famiglia_da_categoria(articolo.get('categoria'))
-        # Dispositivi: solo venduto reale nelle 4 settimane, niente proposte da 1 pezzo isolato.
-        if famiglia == 'Dispositivi' and sum(settimane) < MIN_VENDUTO_DISPOSITIVI_4SETT:
-            pezzi = 0
         non_ordinare = _aams_chiave(aams) in blocco
         if non_ordinare:
             pezzi = 0
