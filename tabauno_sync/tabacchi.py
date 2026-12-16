@@ -136,15 +136,21 @@ def _read_anagrafica_dispositivi(main) -> dict:
     except TabaUnoError:
         return {}
     has_gia = 'Giacenza' in cols
+    has_barcode = 'Barcode' in cols
     anagrafica = {}
-    select = (
-        'ID, IdArticolo, Descrizione, Categoria, Prezzo1, MinimoOrdine, Pacstecca, Giacenza'
-        if has_gia else
-        'ID, IdArticolo, Descrizione, Categoria, Prezzo1, MinimoOrdine, Pacstecca, 0'
-    )
-    for row_id, codice, descrizione, categoria, prezzo, minimo, pacstecca, giacenza in main.execute(
-        f'SELECT {select} FROM "{table}"'
-    ):
+    select_cols = [
+        'ID', 'IdArticolo', 'Descrizione', 'Categoria', 'Prezzo1', 'MinimoOrdine', 'Pacstecca',
+        'Giacenza' if has_gia else '0',
+    ]
+    if has_barcode:
+        select_cols.append('Barcode')
+    select = ', '.join(select_cols)
+    for row in main.execute(f'SELECT {select} FROM "{table}"'):
+        if has_barcode:
+            row_id, codice, descrizione, categoria, prezzo, minimo, pacstecca, giacenza, barcode = row
+        else:
+            row_id, codice, descrizione, categoria, prezzo, minimo, pacstecca, giacenza = row
+            barcode = ''
         aams = _text(codice)
         if not aams:
             continue
@@ -163,28 +169,107 @@ def _read_anagrafica_dispositivi(main) -> dict:
             'giacenza': _num(giacenza),
             'tipo': 'dispositivo',
             '_id': rank,
+            '_barcode': _text(barcode),
         }
     return anagrafica
 
 
-def _read_vendite(storico, settori, start, ultimo) -> dict:
-    sales_table, _sales_cols = _require(
+def _dispositivo_aliases(dispositivi: dict) -> dict:
+    """Mappa ID interno / barcode / codice → codice Logista (IdArticolo).
+
+    In StoricoCassa e MagX i dispositivi spesso compaiono con l'ID riga numerico
+    (es. 42) invece del codice Logista (es. V0PYU): senza questo remap le vendite
+    non si agganciano alle statistiche.
+    """
+    aliases = {}
+    for aams, info in (dispositivi or {}).items():
+        code = _text(aams)
+        if not code:
+            continue
+        aliases[code] = code
+        aliases[code.upper()] = code
+        row_id = info.get('_id')
+        if row_id is not None:
+            aliases[str(int(row_id))] = code
+        barcode = _text(info.get('_barcode'))
+        if barcode:
+            aliases[barcode] = code
+            aliases[barcode.upper()] = code
+    return aliases
+
+
+def _canon_article(raw, aliases: dict) -> str:
+    text = _text(raw)
+    if not text:
+        return ''
+    return aliases.get(text) or aliases.get(text.upper()) or text
+
+
+def _merge_day_maps(target: dict, source: dict) -> None:
+    for day, value in (source or {}).items():
+        if isinstance(value, (int, float, Decimal)):
+            target[day] = float(target.get(day, 0) or 0) + float(value)
+        else:
+            target[day] = value
+
+
+def _remap_keyed_maps(data: dict, aliases: dict) -> dict:
+    """Unisci chiavi alias (ID numerico, barcode) sotto il codice Logista."""
+    out = {}
+    for key, value in (data or {}).items():
+        canon = _canon_article(key, aliases)
+        if not canon:
+            continue
+        bucket = out.setdefault(canon, {})
+        if isinstance(value, dict):
+            _merge_day_maps(bucket, value)
+        else:
+            out[canon] = value
+    return out
+
+
+def _read_vendite(storico, settori, start, ultimo, *, device_aliases=None) -> dict:
+    """Vendite tabacchi (01) + dispositivi/solidi (20) e, per i soli codici noti
+    in anagrafica Dispositivi, anche se in cassa usano un altro CodiceSettore.
+    """
+    sales_table, sales_cols = _require(
         storico, 'StoricoCassa', ('Data', 'IdArticolo', 'Qta', 'CodiceSettore'),
     )
-    placeholders = ','.join('?' for _ in settori)
+    has_barcode = 'Barcode' in sales_cols
+    settori = {_text(s) for s in settori}
+    aliases = device_aliases or {}
+    device_codes = set(aliases.values())
     vendite = {}
-    for data, id_articolo, qta in storico.execute(
-        f'''SELECT Data, IdArticolo, SUM(Qta)
+    if has_barcode:
+        sql = f'''SELECT Data, IdArticolo, Barcode, CodiceSettore, SUM(Qta)
             FROM "{sales_table}"
-            WHERE CodiceSettore IN ({placeholders}) AND Data >= ? AND Data <= ?
-            GROUP BY Data, IdArticolo''',
-        (*settori, _iso(start), _iso(ultimo)),
-    ):
+            WHERE Data >= ? AND Data <= ?
+            GROUP BY Data, IdArticolo, Barcode, CodiceSettore'''
+    else:
+        sql = f'''SELECT Data, IdArticolo, CodiceSettore, SUM(Qta)
+            FROM "{sales_table}"
+            WHERE Data >= ? AND Data <= ?
+            GROUP BY Data, IdArticolo, CodiceSettore'''
+    for row in storico.execute(sql, (_iso(start), _iso(ultimo))):
+        if has_barcode:
+            data, id_articolo, barcode, settore, qta = row
+        else:
+            data, id_articolo, settore, qta = row
+            barcode = ''
         day = _day(data)
-        article = _text(id_articolo)
+        article = _text(id_articolo) or _text(barcode)
         qty = _num(qta)
-        if day and article and qty > 0:
-            vendite.setdefault(article, {})[_iso(day)] = float(qty)
+        if not day or not article or qty <= 0:
+            continue
+        settore = _text(settore)
+        canon = _canon_article(article, aliases)
+        # 01/20 sempre; altri settori solo se l'articolo è un dispositivo/solido noto
+        # (es. solidi LEVIA a volte non sono sul settore 20).
+        if settore not in settori and canon not in device_codes and article not in aliases:
+            continue
+        vendite.setdefault(article, {})[_iso(day)] = float(
+            _num(vendite.get(article, {}).get(_iso(day), 0)) + qty
+        )
     return vendite
 
 
@@ -216,6 +301,13 @@ def _read_giacenze(magx, table_name, stock_start, ultimo) -> dict:
     return giacenze
 
 
+def _ultima_giacenza(giorni: dict):
+    if not giorni:
+        return None
+    last_day = max(giorni)
+    return giorni[last_day]
+
+
 def _read_anagrafica_disponibili(ordine_tab) -> dict:
     """Catalogo ordinabile Logista da OrdineTab.db (comparto Disponibili)."""
     if ordine_tab is None:
@@ -226,10 +318,32 @@ def _read_anagrafica_disponibili(ordine_tab) -> dict:
     return disponibili
 
 
+def _merge_disponibili(anagrafica: dict, disponibili: dict) -> None:
+    """Unisce il catalogo Logista preservando giacenza/tipo/pacstecca del negozio."""
+    for aams, info in (disponibili or {}).items():
+        existing = anagrafica.get(aams)
+        if existing is None:
+            anagrafica[aams] = info
+            continue
+        merged = dict(info)
+        if _num(existing.get('giacenza')) > 0 and _num(merged.get('giacenza')) <= 0:
+            merged['giacenza'] = existing['giacenza']
+        if existing.get('tipo') == 'dispositivo':
+            merged['tipo'] = 'dispositivo'
+            if int(existing.get('pacstecca') or 0) > 0 and int(merged.get('pacstecca') or 0) <= 0:
+                merged['pacstecca'] = existing['pacstecca']
+        if existing.get('_id') is not None:
+            merged['_id'] = existing['_id']
+        if existing.get('_barcode') and not merged.get('_barcode'):
+            merged['_barcode'] = existing['_barcode']
+        anagrafica[aams] = merged
+
+
 def _read(main, storico, magx, *, ordine_tab=None) -> dict:
     # Anagrafica negozio (venduti / giacenze locali).
     anagrafica = _read_anagrafica_tabacchi(main)
     dispositivi = _read_anagrafica_dispositivi(main)
+    aliases = _dispositivo_aliases(dispositivi)
     for aams, info in dispositivi.items():
         # I codici dispositivo non devono sovrascrivere i tabacchi AAMS.
         anagrafica.setdefault(aams, info)
@@ -237,8 +351,7 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
     # Catalogo Disponibili (OrdineTab): prodotti ordinabili Logista, anche non ancora
     # presenti in anagrafica negozio. Sovrascrive prezzo/minimo se già noti.
     disponibili = _read_anagrafica_disponibili(ordine_tab)
-    for aams, info in disponibili.items():
-        anagrafica[aams] = info
+    _merge_disponibili(anagrafica, disponibili)
 
     sales_table, _sales_cols = _require(
         storico, 'StoricoCassa', ('Data', 'IdArticolo', 'Qta', 'CodiceSettore'),
@@ -257,15 +370,27 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
     if ultimo is not None:
         start = ultimo - timedelta(days=WINDOW_DAYS - 1)
         stock_start = ultimo - timedelta(days=WINDOW_DAYS)
-        vendite = _read_vendite(
-            storico,
-            (SETTORE_TABACCHI, SETTORE_DISPOSITIVI),
-            start,
-            ultimo,
+        vendite = _remap_keyed_maps(
+            _read_vendite(
+                storico,
+                (SETTORE_TABACCHI, SETTORE_DISPOSITIVI),
+                start,
+                ultimo,
+                device_aliases=aliases,
+            ),
+            aliases,
         )
         giacenze_taba = _read_giacenze(magx, 'Tabacchi', stock_start, ultimo)
-        giacenze_dsp = _read_giacenze(magx, 'Dispositivi', stock_start, ultimo)
-        giacenze = {**giacenze_taba, **giacenze_dsp}
+        giacenze_dsp = _remap_keyed_maps(
+            _read_giacenze(magx, 'Dispositivi', stock_start, ultimo),
+            aliases,
+        )
+        # Alcune installazioni tengono i solidi in tabella MagX dedicata.
+        giacenze_sol = _remap_keyed_maps(
+            _read_giacenze(magx, 'Solidi', stock_start, ultimo),
+            aliases,
+        )
+        giacenze = {**giacenze_taba, **giacenze_dsp, **giacenze_sol}
 
     def _scheda(info):
         return {
@@ -290,8 +415,14 @@ def _read(main, storico, magx, *, ordine_tab=None) -> dict:
         if not info:
             continue
         scheda = _scheda(info)
+        stock_hist = giacenze.get(aams, {})
         scheda['vendite_giornaliere'] = sales
-        scheda['giacenze_fine_giorno'] = giacenze.get(aams, {})
+        scheda['giacenze_fine_giorno'] = stock_hist
+        # Se il catalogo OrdineTab ha azzerato lo stock, recupera l'ultima giacenza MagX.
+        if float(scheda['giacenza'] or 0) <= 0:
+            ultima = _ultima_giacenza(stock_hist)
+            if ultima is not None:
+                scheda['giacenza'] = float(ultima)
         articoli.append(scheda)
     articoli.sort(key=lambda item: (item['descrizione'], item['aams']))
     return {

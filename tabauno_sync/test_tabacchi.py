@@ -163,6 +163,132 @@ class ExtractTabacchiTests(unittest.TestCase):
         # OrdineTab sovrascrive la scheda negozio per i comuni.
         self.assertEqual(ana['201']['descrizione'], 'CHESTERFIELD BLUE KS LOGISTA')
 
+    def test_vendite_dispositivi_con_id_numerico_si_agganciano_al_codice_logista(self):
+        """StoricoCassa/MagX usano spesso l'ID riga (es. 42) invece di V0PYU."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        tabauno = root / 'TabaUno.db'
+        storico = root / 'TabaUnoStorico.db'
+        magx = root / 'Db_MagX.db'
+        ordine_tab = root / 'OrdineTab.db'
+        _db(tabauno, """
+            CREATE TABLE tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (42, 'V0PYU', 'VEEV ONE BLUE MINT', 'SIGARETTE ELETTRONICHE', 8.9, 1, 5, 12),
+            ]),
+        ])
+        _db(ordine_tab, """
+            CREATE TABLE Tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (1, 'V0PYU', 'VEEV ONE BLUE MINT LOGISTA', 'SIGARETTE ELETTRONICHE', 8.9, 1, 5, 0),
+            ]),
+        ])
+        _db(storico, """
+            CREATE TABLE StoricoCassa (
+                Data TEXT, CodiceSettore TEXT, IdArticolo TEXT, Qta REAL
+            );
+        """, [
+            ('INSERT INTO StoricoCassa VALUES (?, ?, ?, ?)', [
+                ('2026-11-16', '20', '42', 3),
+                ('2026-11-15', '20', '42', 2),
+            ]),
+        ])
+        _db(magx, """
+            CREATE TABLE Tabacchi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+            CREATE TABLE Dispositivi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?)', [
+                (1, '2026-11-15', '42', 10),
+                (2, '2026-11-16', '42', 7),
+            ]),
+        ])
+        payload = extract_tabacchi_data(
+            tabauno, storico, magx, '2026-11-17', ordine_tab_db=str(ordine_tab),
+        )
+        by_aams = {art['aams']: art for art in payload['articoli']}
+        self.assertIn('V0PYU', by_aams)
+        self.assertNotIn('42', by_aams)
+        art = by_aams['V0PYU']
+        self.assertEqual(art['tipo'], 'dispositivo')
+        self.assertEqual(art['vendite_giornaliere'], {'2026-11-15': 2.0, '2026-11-16': 3.0})
+        self.assertEqual(art['giacenze_fine_giorno']['2026-11-16'], 7.0)
+        # Stock negozio preservato (OrdineTab aveva 0).
+        self.assertEqual(art['giacenza'], 12.0)
+        ana = {row['aams']: row for row in payload['anagrafica']}
+        self.assertEqual(ana['V0PYU']['giacenza'], 12.0)
+
+    def test_solidi_levia_anche_con_settore_non_20(self):
+        """Solidi (LEVIA) in anagrafica Dispositivi: vendite anche se CodiceSettore ≠ 20."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        tabauno = root / 'TabaUno.db'
+        storico = root / 'TabaUnoStorico.db'
+        magx = root / 'Db_MagX.db'
+        _db(tabauno, """
+            CREATE TABLE tabacchi (
+                ID INTEGER, CodiceAams TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo REAL, PrezzoKG REAL, MinimoOrdine REAL, Giacenza REAL
+            );
+            CREATE TABLE Dispositivi (
+                ID INTEGER, IdArticolo TEXT, Descrizione TEXT, Categoria TEXT,
+                Prezzo1 REAL, MinimoOrdine REAL, Pacstecca REAL, Giacenza REAL
+            );
+        """, [
+            ('INSERT INTO Dispositivi VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+                (55, 'K00ST', '11 - LEVIA STRAWBERRY',
+                 'PRODOTTI SENZA COMBUSTIONE - SOLIDI DIVERSI DA TABACCO', 5.5, 1, 10, 18),
+            ]),
+        ])
+        _db(storico, """
+            CREATE TABLE StoricoCassa (
+                Data TEXT, CodiceSettore TEXT, IdArticolo TEXT, Qta REAL
+            );
+        """, [
+            ('INSERT INTO StoricoCassa VALUES (?, ?, ?, ?)', [
+                # Settore diverso da 20 + ID numerico (caso reale solidi)
+                ('2026-11-16', '21', '55', 4),
+                ('2026-11-15', '21', '55', 1),
+                ('2026-11-16', '02', '999', 9),  # caffè: ignorato
+            ]),
+        ])
+        _db(magx, """
+            CREATE TABLE Tabacchi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+            CREATE TABLE Dispositivi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+            CREATE TABLE Solidi (IdRow INTEGER, Data TEXT, IdArticolo TEXT, Giacenza REAL);
+        """, [
+            ('INSERT INTO Solidi VALUES (?, ?, ?, ?)', [
+                (1, '2026-11-16', '55', 14),
+            ]),
+        ])
+        payload = extract_tabacchi_data(tabauno, storico, magx, '2026-11-17')
+        by_aams = {art['aams']: art for art in payload['articoli']}
+        self.assertIn('K00ST', by_aams)
+        self.assertNotIn('55', by_aams)
+        art = by_aams['K00ST']
+        self.assertEqual(art['tipo'], 'dispositivo')
+        self.assertEqual(art['categoria'], 'PRODOTTI SENZA COMBUSTIONE - SOLIDI DIVERSI DA TABACCO')
+        self.assertEqual(art['vendite_giornaliere'], {'2026-11-15': 1.0, '2026-11-16': 4.0})
+        self.assertEqual(art['giacenze_fine_giorno']['2026-11-16'], 14.0)
+        self.assertNotIn('999', by_aams)
+
 
 if __name__ == '__main__':
     unittest.main()
