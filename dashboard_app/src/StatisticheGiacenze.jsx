@@ -8,6 +8,7 @@ const FILTRI = [
   { id: 'esaurito', label: 'Esauriti' },
   { id: 'prima_consegna', label: 'Prima' },
   { id: 'rischio', label: 'Rischio' },
+  { id: 'esclusi', label: 'Esclusi' },
 ];
 const FILTRI_MEDIA = [0, 0.5, 1, 1.5, 2, 3, 5];
 const MEDIA_DEFAULT = 0.5;
@@ -91,6 +92,7 @@ export default function StatisticheGiacenze() {
   const [filtroPct, setFiltroPct] = useState(null);
   const [ordinamento, setOrdinamento] = useState({ chiave: 'alla_data', direzione: 'asc' });
   const [messaggio, setMessaggio] = useState('');
+  const [salvandoAams, setSalvandoAams] = useState('');
   const pollRef = useRef(null);
 
   const ferma = () => {
@@ -199,6 +201,32 @@ export default function StatisticheGiacenze() {
     await caricaAnalisi(requestId, value);
   };
 
+  const impostaEscluso = async (riga, escluso) => {
+    if (!riga?.aams || salvandoAams) return;
+    setSalvandoAams(riga.aams);
+    setErrore('');
+    try {
+      const response = await apiFetch('/api/statistiche/giacenze/esclusi/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aams: riga.aams, escluso }),
+      });
+      const body = await response.json();
+      if (body.status !== 'success') {
+        setErrore(body.error || 'Salvataggio non riuscito.');
+        return;
+      }
+      await caricaAnalisi(requestId, dataProiezione || sabatoSettimanaCorrente());
+      setMessaggio(escluso
+        ? `${riga.descrizione || riga.aams} escluso dalla statistica.`
+        : `${riga.descrizione || riga.aams} di nuovo in statistica.`);
+    } catch {
+      setErrore('Errore di rete durante il salvataggio.');
+    } finally {
+      setSalvandoAams('');
+    }
+  };
+
   const etichette = analisi?.etichette_stato || {
     esaurito: 'Esaurito',
     prima_consegna: 'Finisce prima dell’ordine',
@@ -225,22 +253,31 @@ export default function StatisticheGiacenze() {
   );
 
   const conteggi = useMemo(() => {
-    const out = { tutti: dopoFiltroMedia.length, immancabile: 0, esaurito: 0, prima_consegna: 0, rischio: 0 };
+    const out = {
+      tutti: dopoFiltroMedia.length,
+      immancabile: 0,
+      esaurito: 0,
+      prima_consegna: 0,
+      rischio: 0,
+      esclusi: (analisi?.esclusi || []).length,
+    };
     for (const riga of dopoFiltroMedia) {
       if (out[riga.stato] != null) out[riga.stato] += 1;
       if (riga.immancabile) out.immancabile += 1;
     }
     return out;
-  }, [dopoFiltroMedia]);
+  }, [dopoFiltroMedia, analisi]);
 
   const righe = useMemo(() => {
-    let lista = [...dopoFiltroMedia];
+    let lista = filtroStato === 'esclusi'
+      ? [...(analisi?.esclusi || [])]
+      : [...dopoFiltroMedia];
     if (filtroStato === 'immancabile') lista = lista.filter(r => r.immancabile);
-    else if (filtroStato !== 'tutti') lista = lista.filter(r => r.stato === filtroStato);
+    else if (filtroStato !== 'tutti' && filtroStato !== 'esclusi') lista = lista.filter(r => r.stato === filtroStato);
     const { chiave, direzione } = ordinamento;
     lista.sort((a, b) => confronta(a, b, chiave, direzione));
     return lista;
-  }, [dopoFiltroMedia, filtroStato, ordinamento]);
+  }, [analisi, dopoFiltroMedia, filtroStato, ordinamento]);
 
   const ordina = (chiave) => {
     setOrdinamento(prev => (
@@ -269,6 +306,9 @@ export default function StatisticheGiacenze() {
   );
 
   const badgeStato = (riga) => {
+    if (!riga.stato) {
+      return <span className="gia-badge gia-fermo">Escluso</span>;
+    }
     if (riga.immancabile) {
       return <span className="gia-badge gia-immancabile">Immancabile</span>;
     }
@@ -411,11 +451,15 @@ export default function StatisticheGiacenze() {
                   {intestazione('data_fine', 'Fine', 'stimata')}
                   {intestazione('alla_data', 'Stimati', formattaChiusura(analisi.data_proiezione))}
                   {intestazione('stato', 'Stato', '', 'gia-col-stato')}
+                  <th className="gia-col-flag">
+                    <span className="gia-th-main">Escludi</span>
+                    <span className="gia-th-sub">flag</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {righe.map(riga => (
-                  <tr key={riga.aams} className={`gia-row gia-${riga.immancabile ? 'immancabile' : riga.stato}`}>
+                  <tr key={riga.aams} className={`gia-row gia-${riga.immancabile ? 'immancabile' : (riga.stato || 'fermo')}${riga.escluso ? ' gia-row-escluso' : ''}`}>
                     <td className="gia-col-articolo">
                       <span className="gia-nome">{riga.descrizione || '—'}</span>
                     </td>
@@ -444,16 +488,29 @@ export default function StatisticheGiacenze() {
                       )}
                     </td>
                     <td className="gia-col-stato">{badgeStato(riga)}</td>
+                    <td className="gia-col-flag">
+                      <label className="gia-flag" title={riga.escluso ? 'Togli il flag e rimetti l’articolo in statistica' : 'Escludi dalla statistica. Resta fuori finché non togli il flag.'}>
+                        <input
+                          type="checkbox"
+                          checked={!!riga.escluso || filtroStato === 'esclusi'}
+                          disabled={salvandoAams === riga.aams}
+                          onChange={() => impostaEscluso(riga, !(riga.escluso || filtroStato === 'esclusi'))}
+                          aria-label={`${riga.escluso || filtroStato === 'esclusi' ? 'Rimetti in statistica' : 'Escludi'} ${riga.descrizione || riga.aams}`}
+                        />
+                      </label>
+                    </td>
                   </tr>
                 ))}
                 {!righe.length && (
                   <tr>
-                    <td colSpan={7} className="tab-empty-cell">
-                      {filtroMedia > 0
-                        ? `Nessun articolo con media ≥ ${etichettaMedia(filtroMedia)} per questo filtro.`
-                        : (filtroPct != null
-                          ? `Nessun articolo con rimanente da 0% a ${filtroPct}%.`
-                          : 'Nessun articolo in magazzino.')}
+                    <td colSpan={8} className="tab-empty-cell">
+                      {filtroStato === 'esclusi'
+                        ? 'Nessun articolo escluso.'
+                        : (filtroMedia > 0
+                          ? `Nessun articolo con media ≥ ${etichettaMedia(filtroMedia)} per questo filtro.`
+                          : (filtroPct != null
+                            ? `Nessun articolo con rimanente da 0% a ${filtroPct}%.`
+                            : 'Nessun articolo in magazzino.'))}
                     </td>
                   </tr>
                 )}

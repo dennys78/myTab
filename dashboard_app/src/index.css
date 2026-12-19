@@ -4001,6 +4001,7 @@ tbody tr:hover {
 .gia-filtro-btn.gia-esaurito { color: #fca5a5; }
 .gia-filtro-btn.gia-prima_consegna { color: #fdba74; }
 .gia-filtro-btn.gia-rischio { color: #fcd34d; }
+.gia-filtro-btn.gia-esclusi { color: #cbd5e1; }
 
 .gia-filtro-btn:hover:not(.active) {
   background: rgba(255, 255, 255, 0.1);
@@ -4035,6 +4036,9 @@ tbody tr:hover {
 }
 .gia-filtro-btn.gia-rischio.active {
   background: var(--gia-rischio);
+}
+.gia-filtro-btn.gia-esclusi.active {
+  background: #64748b;
 }
 
 .gia-table-wrap { overflow-x: auto; }
@@ -4107,11 +4111,43 @@ tbody tr:hover {
 }
 
 .gia-col-stato {
-  width: 18%;
+  width: 16%;
   min-width: 7.5rem;
   text-align: center;
   padding-left: 0.35rem;
   padding-right: 0.45rem;
+}
+
+.gia-col-flag {
+  width: 4.6rem;
+  min-width: 4.2rem;
+  text-align: center;
+}
+
+.gia-table th.gia-col-flag {
+  text-align: center;
+}
+
+.gia-table th.gia-col-flag .gia-th-main,
+.gia-table th.gia-col-flag .gia-th-sub {
+  display: block;
+}
+
+.gia-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.gia-flag input {
+  width: 1.05rem;
+  height: 1.05rem;
+  cursor: pointer;
+}
+
+.gia-row-escluso .gia-nome {
+  opacity: 0.72;
 }
 
 .gia-table th.gia-col-articolo .gia-sort {
@@ -4170,7 +4206,8 @@ tbody tr:hover {
   .gia-table { table-layout: auto; }
   .gia-col-articolo { width: auto; min-width: 8rem; }
   .gia-col-num,
-  .gia-col-stato { width: auto; }
+  .gia-col-stato,
+  .gia-col-flag { width: auto; }
 }
 
 /* —— Incassi di oggi —— */

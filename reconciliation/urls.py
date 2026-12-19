@@ -62,6 +62,7 @@ urlpatterns = [
     path('api/incassi/parziali/', incassi_views.api_incassi_parziali),
     path('api/portale/giornata/', portale_views.api_portale_giornata),
     path('api/statistiche/giacenze/lettura/', giacenze_views.api_giacenze_lettura),
+    path('api/statistiche/giacenze/esclusi/', giacenze_views.api_giacenze_esclusi),
     path('api/statistiche/giacenze/', giacenze_views.api_giacenze_analisi),
     path('api/closures/extract/',                   views.api_extract_closure),
     path('api/closures/list/',                      views.api_list_closures),

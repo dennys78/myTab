@@ -9,8 +9,8 @@ from datetime import datetime
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .giacenze_stats import ESAURITO, PRIMA_CONSEGNA, calcola_giacenze
-from .giacenze_views import _giorno_consegna_setting
+from .giacenze_stats import ESAURITO, PRIMA_CONSEGNA, calcola_giacenze, filtra_esclusi
+from .giacenze_views import _giorno_consegna_setting, aams_esclusi
 from .tabacchi_preordine import FAMIGLIE, _day, _decimal, prossimo_giorno_consegna
 from .tabacchi_views import accoda_lettura
 from .tabauno_portal import agent_is_online
@@ -407,6 +407,8 @@ def corpo_da_lettura(payload: dict, oggi=None, *, giorno_consegna: int | None = 
         data_proiezione=lunedi,
         giorno_consegna=giorno_consegna,
     )
+    if company is not None:
+        risultato = filtra_esclusi(risultato, aams_esclusi(company))
     esaurite, in_esaurimento, altre = sezioni_testo(risultato)
     immancabili = esaurite + in_esaurimento
     header, sezioni = _parti_report(

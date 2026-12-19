@@ -22,6 +22,7 @@ from reconciliation.giacenze_report import (
     spezza_messaggi_strutturati,
 )
 from reconciliation.giacenze_stats import ESAURITO, FERMO, OK, PRIMA_CONSEGNA, RISCHIO
+from reconciliation.giacenze_views import set_aams_escluso
 from reconciliation.models import Company, TabaUnoAgent, TabaUnoRequest
 
 TOKEN = 'token-n8n-giacenze'
@@ -238,6 +239,26 @@ class CorpoDaLetturaTests(TestCase):
         self.assertEqual(body['messaggi'][0], body['testo'])
         self.assertIn('• Esaurito Hot', body['testo'])
         self.assertIn('ESAURITE – IMMANCABILI', body['testo'])
+
+    def test_articolo_escluso_non_entra_nel_report(self):
+        ultimo = date(2026, 11, 19)
+        aperture = [(ultimo - timedelta(days=i)).isoformat() for i in range(0, 28)]
+        payload = {
+            'ultimo_giorno_chiuso': ultimo.isoformat(),
+            'giorni_apertura': aperture,
+            'articoli': [{
+                'aams': 'E1', 'descrizione': 'ESAURITO HOT DA 20 A.', 'categoria': 'SIGARETTE',
+                'prezzo': 5.8, 'prezzo_kg': 290, 'minimo_grammi': 200,
+                'giacenza': 0,
+                'vendite_giornaliere': {day: 5 for day in aperture},
+                'giacenze_fine_giorno': {},
+            }],
+        }
+        company = Company.objects.create(denominazione='Tabaccheria Esclusi')
+        set_aams_escluso(company, 'E1', True)
+        body = corpo_da_lettura(payload, oggi=date(2026, 11, 20), giorno_consegna=0, company=company)
+        self.assertFalse(any(r['aams'] == 'E1' for r in body['immancabili'] + body['prima_di_lunedi']))
+        self.assertNotIn('Esaurito Hot', body['testo'])
 
 
 @patch.dict('os.environ', ENV)

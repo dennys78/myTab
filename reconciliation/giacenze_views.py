@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 from django.http import JsonResponse
@@ -9,12 +10,20 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from .company_scope import bind_company
-from .giacenze_stats import ETICHETTE_STATO, STATI, calcola_giacenze
+from .giacenze_stats import ETICHETTE_STATO, STATI, calcola_giacenze, filtra_esclusi
 from .models import AppSetting, TabaUnoRequest
-from .tabacchi_preordine import DEFAULT_GIORNO_CONSEGNA, prossimo_giorno_consegna
+from .tabacchi_preordine import (
+    DEFAULT_GIORNO_CONSEGNA,
+    _aams_chiave,
+    _text_code,
+    aams_non_ordinare_da_testo,
+    prossimo_giorno_consegna,
+)
 from .tabacchi_views import accoda_lettura
 from .tabauno_portal import agent_is_online, expire_requests
 from .views import require_auth
+
+SETTING_ESCLUSI = 'giacenze_aams_esclusi'
 
 
 def _sabato_settimana(oggi):
@@ -24,6 +33,25 @@ def _sabato_settimana(oggi):
 
 def _company(request):
     return bind_company(request)
+
+
+def aams_esclusi(company) -> list:
+    setting = AppSetting.objects.filter(company=company, key=SETTING_ESCLUSI).first()
+    return aams_non_ordinare_da_testo(setting.value if setting else None)
+
+
+def set_aams_escluso(company, aams, attivo: bool) -> list:
+    chiave = _aams_chiave(aams)
+    attuale = [code for code in aams_esclusi(company) if _aams_chiave(code) != chiave]
+    if attivo and chiave:
+        attuale.append(_text_code(aams))
+    puliti = sorted({_text_code(code) for code in attuale if _text_code(code)})
+    AppSetting.objects.update_or_create(
+        company=company,
+        key=SETTING_ESCLUSI,
+        defaults={'value': json.dumps(puliti)},
+    )
+    return puliti
 
 
 def _giorno_consegna_setting(company):
@@ -120,12 +148,15 @@ def api_giacenze_analisi(request):
     if data_raw and not data_proiezione:
         return JsonResponse({'status': 'error', 'error': 'Data non valida.'}, status=400)
 
-    risultato = calcola_giacenze(
-        lettura.payload,
-        oggi,
-        consegna=consegna_default,
-        data_proiezione=data_proiezione,
-        giorno_consegna=giorno,
+    risultato = filtra_esclusi(
+        calcola_giacenze(
+            lettura.payload,
+            oggi,
+            consegna=consegna_default,
+            data_proiezione=data_proiezione,
+            giorno_consegna=giorno,
+        ),
+        aams_esclusi(company),
     )
     payload = lettura.payload or {}
     return JsonResponse({
@@ -141,4 +172,33 @@ def api_giacenze_analisi(request):
             'stati': list(STATI),
             'consegna_default': consegna_default.isoformat(),
         },
+    })
+
+
+@require_auth
+def api_giacenze_esclusi(request):
+    """Segna o toglie un articolo dalla statistica giacenze. Resta escluso finché non viene deflaggato."""
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'error': 'Usa POST'}, status=405)
+    company, err = _company(request)
+    if err:
+        return err
+    try:
+        data = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'error': 'JSON non valido.'}, status=400)
+    if not isinstance(data, dict):
+        return JsonResponse({'status': 'error', 'error': 'JSON non valido.'}, status=400)
+    aams = _text_code(data.get('aams'))
+    if not aams:
+        return JsonResponse({'status': 'error', 'error': 'Codice articolo mancante.'}, status=400)
+    if 'escluso' not in data:
+        return JsonResponse({'status': 'error', 'error': 'Indica se escludere l’articolo.'}, status=400)
+    escluso = bool(data.get('escluso'))
+    codici = set_aams_escluso(company, aams, escluso)
+    return JsonResponse({
+        'status': 'success',
+        'aams': aams,
+        'escluso': escluso,
+        'esclusi': codici,
     })

@@ -7,6 +7,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from .tabacchi_preordine import (
     ZERO,
+    _aams_chiave,
     _day,
     _decimal,
     _iso,
@@ -185,3 +186,35 @@ def _riepilogo(righe) -> dict:
         if riga.get('immancabile'):
             conteggi['immancabile'] += 1
     return conteggi
+
+
+def filtra_esclusi(risultato, codici) -> dict:
+    """Toglie dalla statistica gli AAMS contrassegnati. Restano in `esclusi` per poterli ripristinare."""
+    chiavi = {_aams_chiave(code) for code in (codici or []) if _text_code(code)}
+    attive = []
+    escluse = []
+    visti = set()
+    for riga in risultato.get('righe') or []:
+        chiave = _aams_chiave(riga.get('aams'))
+        if chiave and chiave in chiavi:
+            copia = dict(riga)
+            copia['escluso'] = True
+            escluse.append(copia)
+            visti.add(chiave)
+        else:
+            attive.append(riga)
+    for code in codici or []:
+        chiave = _aams_chiave(code)
+        if not chiave or chiave in visti:
+            continue
+        escluse.append({
+            'aams': _text_code(code),
+            'descrizione': _text_code(code),
+            'escluso': True,
+        })
+        visti.add(chiave)
+    out = dict(risultato)
+    out['righe'] = attive
+    out['esclusi'] = escluse
+    out['riepilogo'] = _riepilogo(attive)
+    return out

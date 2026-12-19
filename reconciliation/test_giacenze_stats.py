@@ -15,6 +15,7 @@ from reconciliation.giacenze_stats import (
     is_immancabile,
     stato_giacenza,
     vendite_settimanali,
+    filtra_esclusi,
     rimanente_pct,
 )
 from reconciliation.models import Company, TabaUnoRequest
@@ -104,6 +105,20 @@ class FormulaGiacenzeTests(TestCase):
         fermo = next(r for r in analisi['righe'] if r['aams'] == '999')
         self.assertEqual(fermo['stato'], FERMO)
 
+    def test_filtra_esclusi_toglie_dalla_statistica(self):
+        risultato = {
+            'righe': [
+                {'aams': '201', 'descrizione': 'UNO', 'stato': OK, 'immancabile': False},
+                {'aams': '0202', 'descrizione': 'DUE', 'stato': ESAURITO, 'immancabile': True},
+            ],
+        }
+        filtrato = filtra_esclusi(risultato, ['202'])
+        self.assertEqual([r['aams'] for r in filtrato['righe']], ['201'])
+        self.assertEqual(filtrato['esclusi'][0]['aams'], '0202')
+        self.assertTrue(filtrato['esclusi'][0]['escluso'])
+        self.assertEqual(filtrato['riepilogo']['esaurito'], 0)
+        self.assertEqual(filtrato['riepilogo']['ok'], 1)
+
 
 class GiacenzeApiTests(TestCase):
     def setUp(self):
@@ -155,3 +170,41 @@ class GiacenzeApiTests(TestCase):
     def test_lettura_richiede_agente_online(self):
         response = self.client.post('/api/statistiche/giacenze/lettura/')
         self.assertEqual(response.status_code, 409)
+
+    def _lettura(self):
+        return TabaUnoRequest.objects.create(
+            company=self.company,
+            date=timezone.localdate(),
+            tipo=TabaUnoRequest.TIPO_PREORDINE_TABACCHI,
+            status=TabaUnoRequest.DONE,
+            payload=self._payload(),
+            requested_by=self.user,
+            completed_at=timezone.now(),
+        )
+
+    def test_flag_esclude_e_non_ripescato_finche_deflaggato(self):
+        lettura = self._lettura()
+        flag = self.client.post(
+            '/api/statistiche/giacenze/esclusi/',
+            data='{"aams":"201","escluso":true}',
+            content_type='application/json',
+        )
+        self.assertEqual(flag.status_code, 200)
+        analisi = self.client.get(f'/api/statistiche/giacenze/?request_id={lettura.id}').json()['analisi']
+        self.assertEqual(analisi['righe'], [])
+        self.assertEqual(analisi['esclusi'][0]['aams'], '201')
+
+        nuova = self._lettura()
+        dopo = self.client.get(f'/api/statistiche/giacenze/?request_id={nuova.id}').json()['analisi']
+        self.assertEqual(dopo['righe'], [])
+        self.assertEqual(dopo['esclusi'][0]['aams'], '201')
+
+        ripristino = self.client.post(
+            '/api/statistiche/giacenze/esclusi/',
+            data='{"aams":"201","escluso":false}',
+            content_type='application/json',
+        )
+        self.assertEqual(ripristino.status_code, 200)
+        tornato = self.client.get(f'/api/statistiche/giacenze/?request_id={nuova.id}').json()['analisi']
+        self.assertEqual(tornato['righe'][0]['aams'], '201')
+        self.assertEqual(tornato['esclusi'], [])
