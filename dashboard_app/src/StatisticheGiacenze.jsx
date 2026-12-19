@@ -9,12 +9,18 @@ const FILTRI = [
   { id: 'prima_consegna', label: 'Prima' },
   { id: 'rischio', label: 'Rischio' },
 ];
-const SOGLIE_MINIME = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-const SOGLIA_DEFAULT = 5;
+const FILTRI_MEDIA = [0, 0.5, 1, 1.5, 2, 3, 5];
+const MEDIA_DEFAULT = 0.5;
 const FILTRI_PCT = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 
-function sottoSoglia(riga, soglia) {
-  return Number(riga.alla_data) <= soglia;
+function sopraMedia(riga, soglia) {
+  if (soglia == null || Number(soglia) <= 0) return true;
+  return Number(riga.media) >= Number(soglia);
+}
+
+function etichettaMedia(n) {
+  if (Number(n) <= 0) return 'Tutti';
+  return `${Number(n).toLocaleString('it-IT', { maximumFractionDigits: 1 })} pz/gg`;
 }
 
 function classeRimanentePct(pct) {
@@ -81,7 +87,7 @@ export default function StatisticheGiacenze() {
   const [errore, setErrore] = useState('');
   const [dataProiezione, setDataProiezione] = useState(() => sabatoSettimanaCorrente());
   const [filtroStato, setFiltroStato] = useState('tutti');
-  const [sogliaMinima, setSogliaMinima] = useState(SOGLIA_DEFAULT);
+  const [filtroMedia, setFiltroMedia] = useState(MEDIA_DEFAULT);
   const [filtroPct, setFiltroPct] = useState(null);
   const [ordinamento, setOrdinamento] = useState({ chiave: 'alla_data', direzione: 'asc' });
   const [messaggio, setMessaggio] = useState('');
@@ -213,34 +219,28 @@ export default function StatisticheGiacenze() {
     });
   }, [analisi, filtroPct]);
 
-  const rilevanti = useMemo(
-    () => dopoFiltroPct.filter(r => sottoSoglia(r, sogliaMinima)),
-    [dopoFiltroPct, sogliaMinima],
+  const dopoFiltroMedia = useMemo(
+    () => dopoFiltroPct.filter(r => sopraMedia(r, filtroMedia)),
+    [dopoFiltroPct, filtroMedia],
   );
 
   const conteggi = useMemo(() => {
-    // «Tutti» = tutto il magazzino (dopo eventuale filtro %); gli altri usano la soglia pezzi.
-    const out = { tutti: dopoFiltroPct.length, immancabile: 0, esaurito: 0, prima_consegna: 0, rischio: 0 };
-    for (const riga of rilevanti) {
+    const out = { tutti: dopoFiltroMedia.length, immancabile: 0, esaurito: 0, prima_consegna: 0, rischio: 0 };
+    for (const riga of dopoFiltroMedia) {
       if (out[riga.stato] != null) out[riga.stato] += 1;
       if (riga.immancabile) out.immancabile += 1;
     }
     return out;
-  }, [dopoFiltroPct, rilevanti]);
+  }, [dopoFiltroMedia]);
 
   const righe = useMemo(() => {
-    let lista;
-    if (filtroStato === 'tutti') {
-      lista = [...dopoFiltroPct];
-    } else {
-      lista = [...rilevanti];
-      if (filtroStato === 'immancabile') lista = lista.filter(r => r.immancabile);
-      else lista = lista.filter(r => r.stato === filtroStato);
-    }
+    let lista = [...dopoFiltroMedia];
+    if (filtroStato === 'immancabile') lista = lista.filter(r => r.immancabile);
+    else if (filtroStato !== 'tutti') lista = lista.filter(r => r.stato === filtroStato);
     const { chiave, direzione } = ordinamento;
     lista.sort((a, b) => confronta(a, b, chiave, direzione));
     return lista;
-  }, [dopoFiltroPct, rilevanti, filtroStato, ordinamento]);
+  }, [dopoFiltroMedia, filtroStato, ordinamento]);
 
   const ordina = (chiave) => {
     setOrdinamento(prev => (
@@ -304,19 +304,20 @@ export default function StatisticheGiacenze() {
               />
             </div>
             <div className="tab-control">
-              <span className="tab-label">Mostra se ≤</span>
+              <span className="tab-label">Media giornaliera</span>
               <select
-                value={sogliaMinima}
-                onChange={e => setSogliaMinima(Number(e.target.value))}
-                aria-label="Giacenza minima da mostrare"
+                value={String(filtroMedia)}
+                onChange={e => setFiltroMedia(Number(e.target.value))}
+                aria-label="Media giornaliera minima"
+                title="Mostra solo articoli con media di vendita giornaliera da questa soglia in su"
               >
-                {SOGLIE_MINIME.map(n => (
-                  <option key={n} value={n}>{n} pz</option>
+                {FILTRI_MEDIA.map(n => (
+                  <option key={n} value={String(n)}>{etichettaMedia(n)}</option>
                 ))}
               </select>
             </div>
             <div className="tab-control">
-              <span className="tab-label">% vs media ≤</span>
+              <span className="tab-label">Scorta sul venduto ≤</span>
               <select
                 value={filtroPct == null ? '' : String(filtroPct)}
                 onChange={e => {
@@ -327,8 +328,8 @@ export default function StatisticheGiacenze() {
                     setOrdinamento({ chiave: 'rimanente_pct', direzione: 'asc' });
                   }
                 }}
-                aria-label="Filtra per percentuale rispetto alla media"
-                title="Mostra solo prodotti con giacenza da 0% a N% della media venduta su 4 settimane"
+                aria-label="Scorta massima rispetto al venduto delle ultime 4 settimane"
+                title="Mostra solo articoli la cui giacenza è al massimo questa percentuale del venduto delle ultime 4 settimane"
               >
                 <option value="">Tutti</option>
                 {FILTRI_PCT.map(n => (
@@ -448,11 +449,11 @@ export default function StatisticheGiacenze() {
                 {!righe.length && (
                   <tr>
                     <td colSpan={7} className="tab-empty-cell">
-                      {filtroStato === 'tutti'
-                        ? (filtroPct != null
+                      {filtroMedia > 0
+                        ? `Nessun articolo con media ≥ ${etichettaMedia(filtroMedia)} per questo filtro.`
+                        : (filtroPct != null
                           ? `Nessun articolo con rimanente da 0% a ${filtroPct}%.`
-                          : 'Nessun articolo in magazzino.')
-                        : `Nessun articolo con giacenza stimata ≤ ${sogliaMinima} pz per questo filtro.`}
+                          : 'Nessun articolo in magazzino.')}
                     </td>
                   </tr>
                 )}
