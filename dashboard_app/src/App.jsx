@@ -24,6 +24,8 @@ import PromemoriaDashboardCard from './PromemoriaDashboardCard';
 import PromemoriaMovimentiDashboardCard from './PromemoriaMovimentiDashboardCard';
 import RepartiTrendCharts from './RepartiTrendCharts';
 import IncassatoDashboardSection from './IncassatoDashboardSection';
+import UtileDashboardSection from './UtileDashboardSection';
+import { calcolaUtile } from './utileUtils';
 import DashboardBriefingCard from './DashboardBriefingCard';
 import MyTabBrand from './MyTabBrand';
 import { getVisibleNavItems, canAccessView } from './navConfig';
@@ -45,6 +47,7 @@ function AppShell() {
   const [movimentiCassa, setMovimentiCassa] = useState([]);
   const [saldoCassa, setSaldoCassa] = useState(null);
   const [fondoCassa, setFondoCassa] = useState(0);
+  const [reparti, setReparti] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState(null);
 
@@ -186,12 +189,21 @@ function AppShell() {
       .catch(() => {});
   }, []);
 
+  const fetchReparti = useCallback(() => {
+    if (!isAdmin) return;
+    apiFetch('/api/departments/')
+      .then(r => r.json())
+      .then(d => { if (d.status === 'success') setReparti(d.data || []); })
+      .catch(() => {});
+  }, [isAdmin]);
+
   const refreshDashboardData = useCallback(() => {
     fetchClosures();
     fetchVersamenti();
     fetchMovimentiCassa();
     fetchFondoCassa();
-  }, [fetchClosures, fetchVersamenti, fetchMovimentiCassa, fetchFondoCassa]);
+    fetchReparti();
+  }, [fetchClosures, fetchVersamenti, fetchMovimentiCassa, fetchFondoCassa, fetchReparti]);
 
   useEffect(() => { refreshDashboardData(); }, [refreshDashboardData]);
 
@@ -228,6 +240,12 @@ function AppShell() {
   const totalContantiCalcolato =
     closures.reduce((acc, c) => acc + (c.summary.totale_cassetto || 0), 0) - totaleVersato + movimentiCassaNet;
   const totalContanti = saldoCassa ?? totalContantiCalcolato;
+  const utileMese = calcolaUtile(
+    closures,
+    reparti,
+    new Date().getFullYear(),
+    new Date().getMonth(),
+  ).utile;
 
   const isSameOrAfter = (date, start) => date.getTime() >= start.getTime();
   const currentMonthStart = () => {
@@ -700,6 +718,10 @@ function AppShell() {
                   <div className="stat-title">Fondo Cassa</div>
                   <div className="stat-value" style={{ color: '#f59e0b' }}>€ {fondoCassa.toFixed(2)}</div>
                 </div>
+                <div className="stat-card">
+                  <div className="stat-title">Utile mese</div>
+                  <div className="stat-value success">€ {utileMese.toFixed(2)}</div>
+                </div>
                 {hasPromemoriaVersamenti ? (
                   <PromemoriaDashboardCard
                     versamenti={versamenti}
@@ -722,6 +744,10 @@ function AppShell() {
 
             {currentView === 'dashboard' && (
               <IncassatoDashboardSection closures={closures} />
+            )}
+
+            {currentView === 'dashboard' && (
+              <UtileDashboardSection closures={closures} />
             )}
 
             {currentView === 'dashboard' && (

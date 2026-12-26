@@ -84,8 +84,8 @@ export default function IncassatoDashboardSection({ closures }) {
   const mainTotal = period === 'year' ? yearTotal : monthTotal;
   const chartSeries = period === 'year' ? monthlySeries : dailySeries;
   const monthName = getCurrentMonthName();
-  const dailyAvg = averageNonZeroValues(dailySeries);
-  const monthlyAvg = averageNonZeroValues(monthlySeries.filter((m) => m.value > 0));
+  const dailyAvg = averageNonZeroValues(dailySeries) ?? 0;
+  const monthlyAvg = averageNonZeroValues(monthlySeries.filter((m) => m.value > 0)) ?? 0;
 
   const highlightIndex = period === 'year' ? monthIndex : null;
   const showMonthForecast = monthForecast.incomplete && monthForecast.projected > monthForecast.partial;

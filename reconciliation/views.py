@@ -560,6 +560,28 @@ def _dept_name(value):
     return re.sub(r'\s+', ' ', str(value or '').strip()).upper()
 
 
+def _utile_pct(value):
+    """Percentuale di utile sul venduto, da 0 a 100."""
+    if value in (None, ''):
+        return Decimal('0.00')
+    text = str(value).strip().replace(',', '.')
+    try:
+        pct = Decimal(text)
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError('Percentuale utile non valida.')
+    if pct < 0 or pct > 100:
+        raise ValueError('La percentuale utile deve essere tra 0 e 100.')
+    return pct.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _department_payload(dept):
+    return {
+        'id': dept.id,
+        'name': _dept_name(dept.name),
+        'utile_pct': float(dept.utile_pct or 0),
+    }
+
+
 def _department_for_import(raw_name, known_depts, company, create_missing=False):
     dept_name = _dept_name(raw_name)
     if not dept_name or dept_name == 'REPARTO SCONOSCIUTO':
@@ -1128,7 +1150,7 @@ def api_list_departments(request):
         company, err = bind_company(request)
         if err:
             return err
-        data = [{'id': d.id, 'name': _dept_name(d.name)} for d in Department.objects.filter(company=company)]
+        data = [_department_payload(d) for d in Department.objects.filter(company=company)]
         return JsonResponse({'status': 'success', 'data': data})
     return JsonResponse({'error': 'Metodo non consentito.'}, status=405)
 
@@ -1137,15 +1159,28 @@ def api_list_departments(request):
 def api_create_department(request):
     if request.method == 'POST':
         try:
-            name = _dept_name(json.loads(request.body).get('name', ''))
+            payload = json.loads(request.body)
+            name = _dept_name(payload.get('name', ''))
             if not name:
                 return JsonResponse({'error': 'Nome obbligatorio.'}, status=400)
+            utile_pct = _utile_pct(payload.get('utile_pct', 0))
             company, err = bind_company(request)
             if err:
                 return err
-            dept, created = Department.objects.get_or_create(company=company, name=name)
-            return JsonResponse({'status': 'success', 'id': dept.id, 'name': dept.name},
-                                status=201 if created else 200)
+            dept, created = Department.objects.get_or_create(
+                company=company,
+                name=name,
+                defaults={'utile_pct': utile_pct},
+            )
+            if not created and 'utile_pct' in payload:
+                dept.utile_pct = utile_pct
+                dept.save(update_fields=['utile_pct'])
+            return JsonResponse(
+                {'status': 'success', **_department_payload(dept)},
+                status=201 if created else 200,
+            )
+        except ValueError as e:
+            return JsonResponse({'error': str(e)}, status=400)
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
     return JsonResponse({'error': 'Metodo non consentito.'}, status=405)
@@ -1159,14 +1194,25 @@ def api_update_department(request, dept_id):
             if err:
                 return err
             dept = Department.objects.get(id=dept_id, company=company)
-            name = _dept_name(json.loads(request.body).get('name', ''))
-            if not name:
-                return JsonResponse({'error': 'Nome obbligatorio.'}, status=400)
-            dept.name = name
-            dept.save()
-            return JsonResponse({'status': 'success', 'id': dept.id, 'name': dept.name})
+            payload = json.loads(request.body)
+            updates = []
+            if 'name' in payload:
+                name = _dept_name(payload.get('name', ''))
+                if not name:
+                    return JsonResponse({'error': 'Nome obbligatorio.'}, status=400)
+                dept.name = name
+                updates.append('name')
+            if 'utile_pct' in payload:
+                dept.utile_pct = _utile_pct(payload.get('utile_pct'))
+                updates.append('utile_pct')
+            if not updates:
+                return JsonResponse({'error': 'Nessun dato da aggiornare.'}, status=400)
+            dept.save(update_fields=updates)
+            return JsonResponse({'status': 'success', **_department_payload(dept)})
         except Department.DoesNotExist:
             return JsonResponse({'error': 'Reparto non trovato.'}, status=404)
+        except ValueError as e:
+            return JsonResponse({'error': str(e)}, status=400)
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
     return JsonResponse({'error': 'Metodo non consentito.'}, status=405)

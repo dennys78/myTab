@@ -115,6 +115,13 @@ class CashClosureImage(models.Model):
 class Department(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='departments', verbose_name='Azienda')
     name = models.CharField(max_length=150, verbose_name="Nome Reparto")
+    utile_pct = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        verbose_name="% Utile",
+        help_text="Percentuale di utile sul venduto del reparto.",
+    )
 
     class Meta:
         ordering = ['name']
