@@ -834,15 +834,6 @@ export default function OrdineTabacchi() {
           )}
           <span>·</span>
           {cellaResiduo(riga)}
-          <label className="tab-skip-mobile">
-            <input
-              type="checkbox"
-              checked={!!riga.non_ordinare}
-              disabled={!preordine?.modificabile}
-              onChange={() => toggleNonOrdinare(riga)}
-            />
-            non ordinare
-          </label>
         </div>
       </td>
       <td className="gia-col-num tab-desktop-only">{Number(riga.giacenza).toLocaleString('it-IT')}</td>
@@ -854,17 +845,6 @@ export default function OrdineTabacchi() {
       </td>
       <td className="gia-col-num tab-desktop-only">
         {cellaResiduo(riga)}
-      </td>
-      <td className="gia-col-num tab-col-skip tab-desktop-only">
-        <label className="tab-skip" title="Se attivo, al prossimo ordine non viene proposto in automatico">
-          <input
-            type="checkbox"
-            checked={!!riga.non_ordinare}
-            disabled={!preordine?.modificabile}
-            onChange={() => toggleNonOrdinare(riga)}
-            aria-label={`Non ordinare ${riga.descrizione || riga.aams}`}
-          />
-        </label>
       </td>
       <td className="gia-col-num tab-stecche">
         {conStepper ? (
@@ -916,6 +896,17 @@ export default function OrdineTabacchi() {
         )}
       </td>
       <td className="gia-col-num tab-importo">{euro(riga.importo)}</td>
+      <td className="gia-col-num tab-col-skip">
+        <label className="tab-skip" title="Se attivo, al prossimo ordine non viene proposto in automatico">
+          <input
+            type="checkbox"
+            checked={!!riga.non_ordinare}
+            disabled={!preordine?.modificabile}
+            onChange={() => toggleNonOrdinare(riga)}
+            aria-label={`Non ordinare ${riga.descrizione || riga.aams}`}
+          />
+        </label>
+      </td>
     </tr>
   );
 
@@ -1089,9 +1080,9 @@ export default function OrdineTabacchi() {
                         <th className="gia-col-num" title={`Pacchetti che ti restano al prossimo ordine (dopo ${giorniCopertura} gg di vendita, incluso questo ordine)`}>
                           {etichettaSort('residuo', 'Al prox. ordine')}
                         </th>
-                        <th className="gia-col-num tab-col-skip" title="Se attivo, non viene proposto al prossimo ordine automatico">No</th>
-                        <th className="gia-col-num">{unitaLabel}</th>
+                        <th className="gia-col-num tab-stecche">{unitaLabel}</th>
                         <th className="gia-col-num">{etichettaSort('importo', 'Importo')}</th>
+                        <th className="gia-col-num tab-col-skip" title="Se attivo, non viene proposto al prossimo ordine automatico">No</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1216,9 +1207,9 @@ export default function OrdineTabacchi() {
                         <th className="gia-col-num" title={`Pacchetti che ti restano al prossimo ordine (dopo ${giorniCopertura} gg di vendita, incluso questo ordine)`}>
                           {etichettaSort('residuo', 'Al prox. ordine')}
                         </th>
-                        <th className="gia-col-num tab-col-skip" title="Se attivo, non viene proposto al prossimo ordine automatico">No</th>
-                        <th className="gia-col-num" />
+                        <th className="gia-col-num tab-stecche">{unitaLabel}</th>
                         <th className="gia-col-num">{etichettaSort('importo', 'Importo')}</th>
+                        <th className="gia-col-num tab-col-skip" title="Se attivo, non viene proposto al prossimo ordine automatico">No</th>
                       </tr>
                     </thead>
                     <tbody>
