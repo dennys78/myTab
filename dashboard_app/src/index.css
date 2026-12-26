@@ -600,6 +600,13 @@ h2 {
   font-weight: 650;
 }
 
+.utile-table__total td {
+  font-weight: 700;
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+  padding-top: 0.7rem;
+}
+
 .reparti-add-row {
   display: flex;
   gap: 0.75rem;
@@ -689,6 +696,11 @@ h2 {
 
   .utile-table td:first-child::before {
     content: none;
+  }
+
+  .utile-table__total {
+    border-top: 1px solid var(--border);
+    border-bottom: none;
   }
 
   .reparti-list-row {

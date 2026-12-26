@@ -116,6 +116,12 @@ export default function UtileDashboardSection({ closures }) {
                   <td data-label="Utile">{euro(riga.utile)}</td>
                 </tr>
               ))}
+              <tr className="utile-table__total">
+                <td data-label="Reparto">Totale</td>
+                <td data-label="% Utile">—</td>
+                <td data-label="Venduto">{euro(calcolo.venduto)}</td>
+                <td data-label="Utile">{euro(calcolo.utile)}</td>
+              </tr>
             </tbody>
           </table>
         </div>
