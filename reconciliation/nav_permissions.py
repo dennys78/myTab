@@ -24,12 +24,6 @@ def normalize_sidebar_menu(menu_ids, is_admin):
     selected = [item_id for item_id in (menu_ids or []) if item_id in ALL_MENU_IDS]
     if not selected:
         return default_sidebar_menu(is_admin)
-    # Menu salvati prima di Statistiche: aggiunge la voce dopo Ordini.
-    if 'statistiche' not in selected:
-        if 'ordini' in selected:
-            selected.insert(selected.index('ordini') + 1, 'statistiche')
-        else:
-            selected.append('statistiche')
     # Voce sidebar rimossa: ora è sotto Impostazioni.
     selected = [item_id for item_id in selected if item_id != 'credenziali-portali']
     if not is_admin:

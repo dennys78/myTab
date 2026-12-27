@@ -36,12 +36,6 @@ export function normalizeSidebarMenu(role, menuIds) {
   const allIds = new Set(SIDEBAR_ITEMS.map(item => item.id));
   const selected = (menuIds || []).filter(id => allIds.has(id));
   if (!selected.length) return getDefaultSidebarMenu(role);
-  // Menu salvati prima di Statistiche: aggiunge la voce dopo Ordini.
-  if (!selected.includes('statistiche')) {
-    const idx = selected.indexOf('ordini');
-    if (idx >= 0) selected.splice(idx + 1, 0, 'statistiche');
-    else selected.push('statistiche');
-  }
   // Voce sidebar rimossa: ora è sotto Impostazioni.
   const legacy = selected.indexOf('credenziali-portali');
   if (legacy >= 0) selected.splice(legacy, 1);
