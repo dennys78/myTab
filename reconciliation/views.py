@@ -158,6 +158,24 @@ def require_admin(view_func):
     return wrapper
 
 
+def _can_view_closures(user):
+    if _is_admin(user):
+        return True
+    menu = _get_user_sidebar_menu(user)
+    return 'chiusure' in menu or 'dashboard' in menu
+
+
+def require_closures_view(view_func):
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({'status': 'error', 'error': 'Non autenticato'}, status=401)
+        if not _can_view_closures(request.user):
+            return JsonResponse({'status': 'error', 'error': 'Accesso negato'}, status=403)
+        return view_func(request, *args, **kwargs)
+    return wrapper
+
+
 # ── AUTH VIEWS ───────────────────────────────────────────────────────────────
 
 def api_login(request):
@@ -929,7 +947,7 @@ def api_extract_closure(request):
 
     return JsonResponse({'error': 'Metodo non consentito. Usa POST.'}, status=405)
 
-@require_admin
+@require_closures_view
 def api_list_closures(request):
     if request.method == 'GET':
         company, err = bind_company(request)
@@ -1071,7 +1089,7 @@ def api_delete_closure(request, closure_id):
     return JsonResponse({'error': 'Metodo non consentito. Usa DELETE.'}, status=405)
 
 
-@require_auth
+@require_closures_view
 def api_closure_image_view(request, image_id):
     company, err = bind_company(request)
     if err:
@@ -1083,7 +1101,7 @@ def api_closure_image_view(request, image_id):
     return FileResponse(image.image.open('rb'))
 
 
-@require_auth
+@require_admin
 def api_closure_images_upload(request, closure_id):
     if request.method != 'POST':
         return JsonResponse({'status': 'error'}, status=405)
@@ -1114,7 +1132,7 @@ def api_closure_images_upload(request, closure_id):
     return JsonResponse({'status': 'success', 'data': created})
 
 
-@require_auth
+@require_admin
 def api_closure_image_delete(request, image_id):
     if request.method != 'DELETE':
         return JsonResponse({'status': 'error'}, status=405)

@@ -13,7 +13,7 @@ import {
 
 export const SIDEBAR_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, adminOnly: true },
-  { id: 'chiusure', label: 'Chiusure Cassa', icon: Receipt, adminOnly: true },
+  { id: 'chiusure', label: 'Chiusure Cassa', icon: Receipt, adminOnly: false, defaultForUser: false },
   { id: 'acquisisci-ai', label: 'Acquisisci con IA', icon: Sparkles, adminOnly: false },
   { id: 'versamenti', label: 'Versamenti', icon: Wallet, adminOnly: false },
   { id: 'movimenti', label: 'Movimenti', icon: ArrowLeftRight, adminOnly: false },
@@ -27,7 +27,7 @@ export const SIDEBAR_ITEMS = [
 export function getDefaultSidebarMenu(role) {
   const isAdmin = role === 'amministratore';
   return SIDEBAR_ITEMS
-    .filter(item => isAdmin || !item.adminOnly)
+    .filter(item => isAdmin || (!item.adminOnly && item.defaultForUser !== false))
     .map(item => item.id);
 }
 

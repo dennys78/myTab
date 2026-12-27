@@ -63,6 +63,7 @@ function AppShell() {
   );
   const canSeeClosures = canAccessView(user?.role, user?.sidebar_menu, 'dashboard')
     || canAccessView(user?.role, user?.sidebar_menu, 'chiusure');
+  const canEditClosures = isAdmin;
   const canAcquireAI = canAccessView(user?.role, user?.sidebar_menu, 'acquisisci-ai');
 
   const [currentView, setCurrentView] = useState('acquisisci-ai');
@@ -762,7 +763,9 @@ function AppShell() {
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
                   <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
-                    Consulta e modifica le chiusure cassa registrate.
+                    {canEditClosures
+                      ? 'Consulta e modifica le chiusure cassa registrate.'
+                      : 'Consulta le chiusure cassa registrate.'}
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
                     <label style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 600 }}>Periodo</label>
@@ -799,7 +802,7 @@ function AppShell() {
                         <th className="desktop-closure-col">Totale Generale</th>
                         <th className="mobile-closure-col">Totale cassetto</th>
                         <th>Differenza</th>
-                        <th>Azioni</th>
+                        {canEditClosures && <th>Azioni</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -842,6 +845,7 @@ function AppShell() {
                                 );
                               })()}
                             </td>
+                            {canEditClosures && (
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                 <button onClick={(e) => { e.stopPropagation(); setExpandedId(closure.id); handleEditClick(closure); }} title="Modifica"
@@ -854,11 +858,12 @@ function AppShell() {
                                 </button>
                               </div>
                             </td>
+                            )}
                           </tr>
 
                           {expandedId === closure.id && (
                             <tr>
-                              <td colSpan="11" style={{ padding: 0, borderBottom: 'none' }}>
+                              <td colSpan={canEditClosures ? 11 : 10} style={{ padding: 0, borderBottom: 'none' }}>
                                 <div className="expanded-content">
                                   <div className="summary-section" style={{ marginBottom: '2rem', padding: '1.25rem', background: 'var(--bg-card)', borderRadius: '14px', border: '1px solid var(--border)' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -917,6 +922,7 @@ function AppShell() {
                                       <h2 style={{ fontSize: '1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                         <ImageIcon size={16} color="var(--accent)" /> Immagini Incasso
                                       </h2>
+                                      {canEditClosures && (
                                       <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.75rem', background: 'rgba(79,141,247,0.12)', color: 'var(--accent)', border: '1px solid var(--accent)', borderRadius: '8px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 700 }}>
                                         <Upload size={15} /> Aggiungi foto
                                         <input
@@ -927,6 +933,7 @@ function AppShell() {
                                           style={{ display: 'none' }}
                                         />
                                       </label>
+                                      )}
                                     </div>
                                     {closure.images?.length > 0 ? (
                                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.75rem' }}>
@@ -937,9 +944,11 @@ function AppShell() {
                                             </a>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0.55rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                               <span>{image.source || 'foto'}</span>
+                                              {canEditClosures && (
                                               <button onClick={() => handleDeleteClosureImage(image.id)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.15rem' }}>
                                                 <Trash2 size={14} />
                                               </button>
+                                              )}
                                             </div>
                                           </div>
                                         ))}
@@ -1061,7 +1070,7 @@ function AppShell() {
                             {closuresTotals.differenza >= 0 ? '+' : ''}€ {closuresTotals.differenza.toFixed(2)}
                           </span>
                         </td>
-                        <td></td>
+                        {canEditClosures && <td></td>}
                       </tr>
                     </tfoot>
                   </table>

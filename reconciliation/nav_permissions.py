@@ -1,6 +1,6 @@
 SIDEBAR_ITEMS = [
     {'id': 'dashboard', 'label': 'Dashboard', 'admin_only': True},
-    {'id': 'chiusure', 'label': 'Chiusure Cassa', 'admin_only': True},
+    {'id': 'chiusure', 'label': 'Chiusure Cassa', 'admin_only': False, 'user_default': False},
     {'id': 'acquisisci-ai', 'label': 'Acquisisci con IA', 'admin_only': False},
     {'id': 'versamenti', 'label': 'Versamenti', 'admin_only': False},
     {'id': 'movimenti', 'label': 'Movimenti', 'admin_only': False},
@@ -13,7 +13,10 @@ SIDEBAR_ITEMS = [
 
 ALL_MENU_IDS = {item['id'] for item in SIDEBAR_ITEMS}
 DEFAULT_ADMIN_MENU = [item['id'] for item in SIDEBAR_ITEMS]
-DEFAULT_USER_MENU = [item['id'] for item in SIDEBAR_ITEMS if not item['admin_only']]
+DEFAULT_USER_MENU = [
+    item['id'] for item in SIDEBAR_ITEMS
+    if not item['admin_only'] and item.get('user_default', True)
+]
 
 
 def default_sidebar_menu(is_admin):
